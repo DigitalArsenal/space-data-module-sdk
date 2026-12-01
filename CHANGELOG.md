@@ -1,5 +1,21 @@
 # Changelog
 
+## Next release
+
+### Provider access: a spacing is resolved to a level on a stated body
+
+- `providerLevelForSpacing(spacing, options)` takes `options.circumference`, the equatorial circumference in metres
+  of the body the tiles are on (`providerCircumference(equatorialRadiusMeters)`), and refuses with
+  `INVALID_REQUEST` when none is stated. The rule had Earth's circumference built in, so on the Moon (3.67 times
+  smaller) a 20 m spacing resolved to level 14 and a 5 m spacing to level 16, two levels deeper than the spacing
+  asks for and deeper than the Moon's relief is published. With the Moon stated they are 13 and 15. Earth's
+  levels are unchanged.
+- `createTileStoreTerrainProvider` and the fixture providers take `circumference` and pass it to the rule. A
+  provider that states no body answers a named level and refuses a spacing request.
+- `PROVIDER_EARTH_CIRCUMFERENCE_METERS` is removed. Breaking for a caller of `providerLevelForSpacing` or of a
+  spacing request that states no body.
+- The engine's `ProviderAccessPort.levelForSpacing` changes the same way in the same step (OrbPro, stack #1548).
+
 ## 0.13.1
 
 ### spacedatastandards.org 1.312.0 -> 1.314.0: $CDS constellation design

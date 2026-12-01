@@ -12,6 +12,7 @@ import {
   PROVIDER_NO_DATA_F64,
   PROVIDER_TILE_DESC_BYTES,
   PROVIDER_TILE_DESC_MAGIC,
+  ProviderAccessError,
   ProviderCost,
   ProviderEncoding,
   ProviderError,
@@ -20,6 +21,7 @@ import {
   decodeTileDescriptor,
   encodeTileDescriptor,
   ProviderStrategy,
+  providerCircumference,
   providerLevelForSpacing,
   providerSourceId,
   providerStrategyName,
@@ -834,9 +836,13 @@ async function hostDigest(port) {
 }
 
 
+// The bodies the spacing tests state: metres around the equator.
+const EARTH = providerCircumference(6378137);
+const MOON = providerCircumference(1737400);
+
 test("the seam takes a target spacing and reports which level answered", async () => {
   const port = createProviderAccessPort({
-    adapters: [createFixtureTerrainProvider({ maxLevel: 14 })],
+    adapters: [createFixtureTerrainProvider({ maxLevel: 14, circumference: EARTH })],
   });
   const source = createTerrainSourceFromPort(port, { providerId: "terrain.fixture" });
   const positions = [
@@ -868,25 +874,78 @@ test("browser and host tile store choose the SAME level for the same spacing", (
   // Both adapters resolve level through one shared helper. If they each did
   // their own arithmetic they would sample different ground, and byte parity
   // would fail for a reason no diff would show.
+  const earth = { circumference: EARTH, tileWidth: 65, maxLevel: 16 };
   for (const spacing of [10, 30, 100, 670, 5000, 40000]) {
     assert.equal(
-      providerLevelForSpacing(spacing, { tileWidth: 65, maxLevel: 16 }),
-      providerLevelForSpacing(spacing, { tileWidth: 65, maxLevel: 16 }),
+      providerLevelForSpacing(spacing, earth),
+      providerLevelForSpacing(spacing, earth),
     );
   }
   // Monotone: finer spacing never picks a coarser level.
   let previous = -1;
   for (const spacing of [40000, 5000, 670, 100, 30, 10]) {
-    const level = providerLevelForSpacing(spacing, { tileWidth: 65, maxLevel: 16 });
+    const level = providerLevelForSpacing(spacing, earth);
     assert.ok(level >= previous, `level must not decrease as spacing tightens`);
     previous = level;
   }
 });
 
+test("a spacing is resolved on the stated body, the same on Earth as before, and on no assumed body", async () => {
+  // The engine's ProviderAccessPort.levelForSpacing gives the same levels
+  // (OrbPro moon-terrain-readers-published-levels.e2e.mjs, stack #1548).
+  // Earth: the levels the rule gave when its circumference was a constant.
+  const earth = { circumference: EARTH };
+  assert.deepEqual(
+    [10000, 1000, 100, 10, 0].map((spacing) => providerLevelForSpacing(spacing, earth)),
+    [5, 9, 12, 15, 20],
+  );
+  for (let level = 0; level <= 20; level += 1) {
+    // Every level boundary of that rule still picks its level.
+    assert.equal(
+      providerLevelForSpacing(40075016.6855785 / (2 ** (level + 1) * 64), earth),
+      level,
+    );
+  }
+  // The Moon is 3.67 times smaller: the same spacing is two levels shallower.
+  const moon = { circumference: MOON };
+  assert.equal(providerLevelForSpacing(20, moon), 13);
+  assert.equal(providerLevelForSpacing(5, moon), 15);
+  assert.equal(providerLevelForSpacing(20, earth), 14);
+  assert.equal(providerLevelForSpacing(5, earth), 16);
+
+  // No body, no level: the rule has no default body.
+  assert.throws(
+    () => providerLevelForSpacing(20, { tileWidth: 65 }),
+    (error) => error instanceof ProviderAccessError && error.code === ProviderError.INVALID_REQUEST,
+  );
+
+  // Through the port and the seam: a tile store on the Moon and one on Earth
+  // answer the same spacing at their own levels; a store that states no body
+  // refuses the spacing and still answers a named level.
+  const store = {
+    readTile: () => ({ elements: new Float32Array(65 * 65).fill(7), width: 65, height: 65 }),
+  };
+  const positions = [
+    [-1.9, 0.65],
+    [-1.895, 0.652],
+  ];
+  const read = (options, request) =>
+    createTerrainSourceFromPort(
+      createProviderAccessPort({
+        adapters: [createTileStoreTerrainProvider({ store, maxLevel: 16, ...options })],
+      }),
+      { providerId: "terrain.tilestore" },
+    ).readProfile(positions, request);
+  assert.equal((await read({ circumference: MOON }, { spacing: 20 })).level, 13);
+  assert.equal((await read({ circumference: EARTH }, { spacing: 20 })).level, 14);
+  assert.equal((await read({}, { level: 7 })).level, 7);
+  await assert.rejects(read({}, { spacing: 20 }));
+});
+
 test("raster in: a 262,144-point field goes in as bytes, not as JSON", async () => {
   const memory = new WebAssembly.Memory({ initial: 200 }); // 12.8 MiB
   const port = createProviderAccessPort({
-    adapters: [createFixtureTerrainProvider({ maxLevel: 14 })],
+    adapters: [createFixtureTerrainProvider({ maxLevel: 14, circumference: EARTH })],
   });
   const bridge = createProviderAccessBridge({
     getMemory: () => memory,

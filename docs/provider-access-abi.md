@@ -325,7 +325,13 @@ coarser than the march stride is what makes it wrong. Level selection lives in
 one shared helper (`providerLevelForSpacing`) used by every adapter, so the
 browser and a host tile store resolve the same spacing to the same level — two
 adapters doing their own arithmetic would sample different ground and lose byte
-parity for a reason no diff would show.
+parity for a reason no diff would show. The rule is the same on every body, at
+the body's own size: an adapter states `circumference`, the equatorial
+circumference in metres of the body its tiles are on
+(`providerCircumference(equatorialRadiusMeters)`), and a spacing request on an
+adapter that states none is refused with `INVALID_REQUEST`. Level L has
+2^(L+1) tiles around the equator, each of `tileWidth - 1` sample intervals, so
+20 m is level 14 on Earth and level 13 on the Moon.
 
 The level actually used comes back in `descriptor.level`, always. A consumer
 that cannot see which level answered cannot tell a solve that resolved the

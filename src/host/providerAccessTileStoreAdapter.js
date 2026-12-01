@@ -64,9 +64,13 @@ export function createTileStoreTerrainProvider(options = {}) {
   // Shared with every other adapter, so a spacing request resolves to the SAME
   // level in the browser and on the host. Two adapters doing their own level
   // arithmetic would sample different ground and lose byte parity for a reason
-  // no diff would show.
+  // no diff would show. The spacing rule is the body's own: the store states
+  // the equatorial circumference, in metres, of the body its tiles are on
+  // (options.circumference, providerCircumference); a spacing request on a
+  // store that states none is refused, never resolved on an assumed body.
   function resolveLevel(request) {
     return resolveRequestLevel(request, {
+      circumference: options.circumference,
       tileWidth,
       maxLevel,
       minLevel: options.minLevel ?? 0,
