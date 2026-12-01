@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.0
+
+### spacedatastandards.org 1.294.1 -> 1.312.0: $SCV pattern members
+
+- The SDK pins spacedatastandards.org 1.312.0 (0.12.0 shipped 1.294.1), so a module built against the SDK can read
+  and write `$SCV` 1.101.9: `SCVPatternMember` (`SENSOR_ID`, `REFERENCE_SENSOR_ID`, `TIME_SHIFT_SEC`,
+  `LONGITUDE_SHIFT_DEG`) and `SCVCoverageRequest.PATTERN_MEMBERS`. A member sees cell (lat, lon) at time t when its
+  reference sees (lat, lon - `LONGITUDE_SHIFT_DEG`) at t + `TIME_SHIFT_SEC`, and carries no state samples of its own.
+  A sender declares members only when its propagator is time-shift and polar-rotation invariant for those satellites,
+  and the reference's state samples must span the request window widened by the members' shifts.
+- The SDS `PLG` mirror in `src/generated/spacedatastandards/plg` is regenerated from the pinned release
+  (`npm run check:generated-bindings`).
+- 0.13.0 also carries the GPU module ABI v2 (pull request #27, `docs/gpu-module-abi.md`). Release 0.12.0 has no entry
+  in this file.
+
 ## 0.11.0
 
 ### Breaking: one signature form, the publication statement domain; every module signed by 0.10.x must be signed again
