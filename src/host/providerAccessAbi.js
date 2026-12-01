@@ -161,10 +161,25 @@ export function encodingLayout(encoding) {
  * Defined HERE, once, and shared by every adapter: if the browser and the host
  * tile store chose levels by their own arithmetic they would sample different
  * ground and byte parity would be lost for a reason no one could see.
+ *
+ * The rule is the same on every body, at the body's own size: the caller
+ * states `options.circumference`, the equatorial circumference in metres of
+ * the body the tiles are on (providerCircumference). There is no default
+ * body: on the Moon, 3.67 times smaller than Earth, an Earth-sized rule lands
+ * two levels deeper than the spacing asks for.
  */
-export const PROVIDER_EARTH_CIRCUMFERENCE_METERS = 40075016.6855785;
+export function providerCircumference(equatorialRadiusMeters) {
+  return 2 * Math.PI * equatorialRadiusMeters;
+}
 
 export function providerLevelForSpacing(spacingMeters, options = {}) {
+  const circumference = Number(options.circumference);
+  if (!Number.isFinite(circumference) || circumference <= 0) {
+    throw new ProviderAccessError(
+      ProviderError.INVALID_REQUEST,
+      "A spacing is resolved to a level on a stated body: options.circumference (metres around its equator) is required.",
+    );
+  }
   const tileWidth = Math.max(2, options.tileWidth ?? 65);
   const maxLevel = options.maxLevel ?? 20;
   const minLevel = options.minLevel ?? 0;
@@ -175,8 +190,7 @@ export function providerLevelForSpacing(spacingMeters, options = {}) {
     // Level L has 2^(L+1) tiles around the equator, each covering
     // (tileWidth - 1) sample intervals.
     const tilesAcross = Math.pow(2, level + 1);
-    const levelSpacing =
-      PROVIDER_EARTH_CIRCUMFERENCE_METERS / (tilesAcross * (tileWidth - 1));
+    const levelSpacing = circumference / (tilesAcross * (tileWidth - 1));
     if (levelSpacing <= spacing) return level;
   }
   return maxLevel;

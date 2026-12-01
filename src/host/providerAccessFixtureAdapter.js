@@ -83,7 +83,9 @@ function tileRectangle(level, x, y) {
 /**
  * Level resolution goes through the SHARED helper so the fixture and any host
  * tile store pick the same level for the same request. Divergence here would
- * be invisible in a diff and fatal in a parity run.
+ * be invisible in a diff and fatal in a parity run. A fixture answers a
+ * spacing request on the body it was made for (options.circumference, metres
+ * around its equator); one made for no body refuses a spacing request.
  */
 function resolveLevelInfo(request, options) {
   return resolveRequestLevel(request, options);
@@ -176,7 +178,9 @@ export function createFixtureTerrainProvider(options = {}) {
     },
 
     acquireTile(request) {
-      const { level, strategyCode } = resolveLevel(request, defaultLevel);
+      const { level, strategyCode } = resolveLevel(request, defaultLevel, {
+        circumference: options.circumference,
+      });
       const x = request.x | 0;
       const y = request.y | 0;
       if (isVoid(level, x, y)) {
@@ -215,6 +219,7 @@ export function createFixtureTerrainProvider(options = {}) {
 
     acquireProfile(request) {
       const { level, strategyCode } = resolveLevel(request, defaultLevel, {
+        circumference: options.circumference,
         tileWidth,
         maxLevel,
         mostDetailedLevel: maxLevel,
@@ -268,6 +273,7 @@ export function createFixtureTerrainProvider(options = {}) {
 
     acquireRegion(request) {
       const { level, strategyCode } = resolveLevel(request, defaultLevel, {
+        circumference: options.circumference,
         tileWidth,
         maxLevel,
         mostDetailedLevel: maxLevel,
@@ -371,7 +377,9 @@ export function createFixtureImageryProvider(options = {}) {
     },
 
     acquireTile(request) {
-      const { level, strategyCode } = resolveLevel(request, defaultLevel);
+      const { level, strategyCode } = resolveLevel(request, defaultLevel, {
+        circumference: options.circumference,
+      });
       const x = request.x | 0;
       const y = request.y | 0;
       return {
@@ -391,7 +399,9 @@ export function createFixtureImageryProvider(options = {}) {
     },
 
     acquireRegion(request) {
-      const { level, strategyCode } = resolveLevel(request, defaultLevel);
+      const { level, strategyCode } = resolveLevel(request, defaultLevel, {
+        circumference: options.circumference,
+      });
       const [west, south, east, north] = request.rectangle ?? [0, 0, 0, 0];
       const width = Math.max(1, request.width | 0);
       const height = Math.max(1, request.height | 0);
