@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.1
+
+### spacedatastandards.org 1.312.0 -> 1.314.0: $CDS constellation design
+
+- The SDK pins spacedatastandards.org 1.314.0 (0.13.0 shipped 1.312.0), so its standards catalog and SDS bindings
+  know `$CDS` (wide record type 308): the constellation design request (EVALUATE one circular-orbit pattern or
+  DESIGN a search; body, coverage goal, sensor binding, Walker Delta, Walker Star or explicit RAAN and
+  argument-of-latitude lists, search ranges, minimum separation, tolerance) and its result (RMAX,n certified over
+  time, the worst time and place, DMin, the lowest altitude, the proven satellite-count bound and the gap, and per
+  satellite count the best design with the certified search lower bound). A module manifest that declares `$CDS`
+  ports now validates against the SDK's own catalog, with no `SPACE_DATA_STANDARDS_ROOT` checkout.
+- 1.314.0 also carries `$AGP` (antenna gain pattern, wide type 307, released in 1.313.0).
+- The SDS `PLG` mirror in `src/generated/spacedatastandards/plg` is regenerated from the pinned release
+  (`npm run check:generated-bindings`).
+
 ## 0.13.0
 
 ### spacedatastandards.org 1.294.1 -> 1.312.0: $SCV pattern members
