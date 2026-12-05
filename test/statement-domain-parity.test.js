@@ -16,10 +16,13 @@
 // All three suites pin the file's sha256 (VECTORS_SHA256 here,
 // vectorsSHA256 in both copies of publication_signature_vectors_test.go), so
 // editing one copy turns the OTHERS red. The regeneration recipe lives in the
-// sdn-server copy's header and only there. Every signature in it was produced by Go's
-// crypto/ed25519 over a preimage built by Go's sigdomain.Statement; the
-// artifact envelopes were produced by this SDK's own writer. Neither side gets
-// to grade its own homework.
+// sdn-server copy's header and only there. The vector SET (names, preimages,
+// reasons) was produced by Go's sigdomain.Statement; since
+// spacedatanetwork-stack#1628 every signature in it is pure ML-DSA-65 over the
+// preimage the Go Ed25519 signature covered (test/support/
+// statement-domain-vectors-pqc.mjs), and the node's copies must be replaced
+// byte-identically when the node verifies ML-DSA-65. The artifact envelopes
+// were produced by this SDK's own writer.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,7 +47,7 @@ import {
   registered,
   statement,
 } from "../src/bundle/sigdomain.js";
-import { ed25519PublicKey, ed25519Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
+import { mldsa65PublicKey, mldsa65Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VECTORS_PATH = path.join(
@@ -55,7 +58,7 @@ const VECTORS_PATH = path.join(
 
 // Pinned in the node's Go suite too. See this file's header.
 const VECTORS_SHA256 =
-  "3f750e0def2b0d673578e91e7ec89c8917b98c84aa9ef2488618ae51677c312c";
+  "1e785d3a9b006a166b70f06eb391c10952c93c8e71761f341742f7a807509c10";
 
 function hexToBytes(hex) {
   const out = new Uint8Array(hex.length / 2);
@@ -189,17 +192,16 @@ test("statement() refuses a content hash that is not 32 raw bytes", () => {
   );
 });
 
-test("signing the statement here reproduces the node's signature bytes", async () => {
-  // Ed25519 is deterministic, so same seed + same preimage => same 64 bytes.
-  // If this passes, the JS statement builder and Go's agree at the byte level
-  // for the signing direction too, not only the verifying one.
+test("signing the statement here reproduces the vector's signature bytes", async () => {
+  // Deterministic ML-DSA-65 (FIPS 204 rnd = 0^32): same seed + same preimage
+  // => the same 3309 bytes in every runtime.
   const seed = hexToBytes(vectors.signerSeedHex);
-  const publicKey = await ed25519PublicKey(seed);
+  const publicKey = await mldsa65PublicKey(seed);
   assert.equal(bytesToHex(publicKey), vectors.signerPublicKeyHex);
 
   const portable = hexToBytes(vectors.portableHex);
   const contentHash = await sha256Bytes(portable);
-  const signature = await ed25519Sign(
+  const signature = await mldsa65Sign(
     statement(DOMAIN_MODULE_PUBLICATION_V1, contentHash),
     seed,
   );

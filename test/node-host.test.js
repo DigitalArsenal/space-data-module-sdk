@@ -13,6 +13,7 @@ import {
   HostCapabilityError,
   HostFilesystemScopeError,
   createNodeHost,
+  generateX25519Mlkem768Keypair,
 } from "../src/index.js";
 import { base64ToBytes, bytesToBase64, bytesToHex } from "../src/utils/encoding.js";
 
@@ -1164,14 +1165,14 @@ test("node host crypto helpers cover hash, KDF, sealing, and signatures", async 
     tag: encrypted.tag,
     iv,
   });
-  const x25519 = await host.crypto.generateX25519Keypair();
+  const recipient = await generateX25519Mlkem768Keypair();
   const envelope = await host.crypto.encryptForRecipient({
     plaintext: encoder.encode("secret"),
-    recipientPublicKey: x25519.publicKey,
+    recipientPublicKey: recipient.publicKey,
   });
   const opened = await host.crypto.decryptFromEnvelope({
     envelope,
-    recipientPrivateKey: x25519.privateKey,
+    recipientPrivateKey: recipient.privateKey,
   });
 
   const secpPrivateKey = new Uint8Array(32);

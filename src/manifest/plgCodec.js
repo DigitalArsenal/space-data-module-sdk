@@ -1601,6 +1601,25 @@ export function encodePlgManifest(manifest = {}) {
     signatureBytes,
     PLG.startSignatureVector,
   );
+  // PLG 1.0.19 SIGNATURE_ALGORITHM. A signed manifest always names its
+  // algorithm; the default is pure ML-DSA-65 (FIPS 204), the one module
+  // signature algorithm this SDK writes. An unsigned manifest names none.
+  const declaredSignatureAlgorithm = pick(
+    manifest,
+    "signatureAlgorithm",
+    "signature_algorithm",
+    "SIGNATURE_ALGORITHM",
+  );
+  const signatureAlgorithmValue =
+    typeof declaredSignatureAlgorithm === "string" &&
+    declaredSignatureAlgorithm.trim() !== ""
+      ? declaredSignatureAlgorithm.trim().toLowerCase()
+      : signatureOffset
+        ? "ml-dsa-65"
+        : null;
+  const signatureAlgorithmOffset = signatureAlgorithmValue
+    ? builder.createString(signatureAlgorithmValue)
+    : 0;
 
   const invokeSurfaces = pick(
     manifest,
@@ -1813,6 +1832,8 @@ export function encodePlgManifest(manifest = {}) {
   if (flowTriggersOffset) PLG.addFlowTriggers(builder, flowTriggersOffset);
   if (flowTriggerBindingsOffset)
     PLG.addFlowTriggerBindings(builder, flowTriggerBindingsOffset);
+  if (signatureAlgorithmOffset)
+    PLG.addSignatureAlgorithm(builder, signatureAlgorithmOffset);
   const rootOffset = PLG.endPLG(builder);
   PLG.finishPLGBuffer(builder, rootOffset);
   return builder.asUint8Array();
@@ -2037,6 +2058,7 @@ export function decodePlgManifest(data) {
     ),
     listingStatus: root.LISTING_STATUS(),
     signature: root.signatureArray() ?? null,
+    signatureAlgorithm: root.SIGNATURE_ALGORITHM() || undefined,
     invokeSurfaces,
     methods,
     hostCapabilities,

@@ -21,7 +21,7 @@
 // 3b. the HD-wallet signing path: protectModuleArtifact derives the BIP-39 "abandon ... about" key (BIP-32,
 //    m/44'/0'/0'/0/0), and its deployment authorization is ECDSA over sha256(bytes), hashed once - OpenSSL
 //    verifies it, the SDK verifies it, and a double-hashed signature is refused;
-// 4. native WasmEdge and the browser: a module signed with an RFC 8032 key (signModuleArtifact) loads
+// 4. native WasmEdge and the browser: a module signed with the ML-DSA-65 test key (signModuleArtifact) loads
 //    through loadModule under a signature policy and answers on WasmEdge 0.16.4; a tampered copy, an
 //    untrusted signer and an unsigned copy are refused before WasmEdge starts; the same signed bytes
 //    verify in Chromium (verifyModuleArtifact) and a tampered copy does not.
@@ -439,9 +439,13 @@ async function main() {
     assert.equal(await verifyAuthorization({ envelope: doubled, verifier }), false);
     console.log("authorizations: protectModuleArtifact derives the BIP-44 key of the abandon mnemonic (03aaeb52...); its deployment authorization and the SDK signer's are ECDSA over sha256(bytes), hashed once - OpenSSL and the SDK verify them, a double-hashed signature is refused");
 
-    const rfcSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-    const rfcPublic = EXPECTED.ed25519[0].publicKey;
-    const signed = await signModuleArtifact(compiled.wasmBytes, { privateKeySeedHex: rfcSeed, keyId: "rfc8032-test-1" });
+    // Module signatures are ML-DSA-65 since 0.14.0 (stack #1628): the module is signed with the SDK's
+    // public ML-DSA-65 test key; the Ed25519 RFC 8032 vectors above stay a wallet-primitive check.
+    const devKeypair = JSON.parse(await readFile(path.join(root, "test/support/dev-module-signing-keypair.json"), "utf8"));
+    const rfcSeed = devKeypair.privateKeySeedHex;
+    const rfcPublic = devKeypair.publicKeyHex;
+    const otherPublic = "ab".repeat(1952);
+    const signed = await signModuleArtifact(compiled.wasmBytes, { privateKeySeedHex: rfcSeed, keyId: devKeypair.keyId });
     const tampered = Uint8Array.from(signed.wasmBytes);
     tampered[40] ^= 0xff; // inside the module, before the appended publication records
     const policy = { trustedPublicKeys: [rfcPublic], requireSignature: true };
@@ -468,12 +472,12 @@ async function main() {
     }
     for (const [label, source, trusted, code] of [
       ["a tampered copy", tamperedPath, [rfcPublic], /./],
-      ["an untrusted signer", signedPath, [EXPECTED.ed25519[1].publicKey], /./],
+      ["an untrusted signer", signedPath, [otherPublic], /./],
       ["an unsigned copy", unsignedPath, [rfcPublic], /./],
     ]) {
       await assert.rejects(load(source, trusted), (error) => error instanceof ModuleSignatureError && code.test(error.code), `${label} was not refused before WasmEdge started`);
     }
-    console.log(`WasmEdge ${loadWasmEdgePin().wasmedgeVersion}: a module signed with the RFC 8032 key loads under a signature policy and echoes its input; a tampered copy, an untrusted signer and an unsigned copy are refused before the runtime starts`);
+    console.log(`WasmEdge ${loadWasmEdgePin().wasmedgeVersion}: a module signed with the ML-DSA-65 test key loads under a signature policy and echoes its input; a tampered copy, an untrusted signer and an unsigned copy are refused before the runtime starts`);
 
     const browser = await runInChromium(signed.wasmBytes, tampered, rfcPublic);
     assert.deepEqual(browser.results, nodeResults, "Chromium's results differ from Node's");

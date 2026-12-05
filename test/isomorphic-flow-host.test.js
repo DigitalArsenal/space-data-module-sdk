@@ -155,7 +155,7 @@ extern "C" int echo(void) {
     wasmPath: "/not-linked/module.wasm",
     artifactBytes: signed.wasmBytes,
     publisherRecord: {
-      algorithm: "ed25519",
+      algorithm: "ml-dsa-65",
       keyId: "isomorphic-flow-host-test",
       publicKeyHex: signed.signature.publicKeyHex,
       developmentOnly: false,
@@ -282,7 +282,7 @@ extern "C" int echo(void) {
     createIsomorphicFlowRuntimeHost({
       wasmSource: signedFlow.wasmBytes,
       verifySignature: {
-        trustedPublicKeys: ["00".repeat(32)],
+        trustedPublicKeys: ["00".repeat(1952)],
         requireSignature: true,
       },
       children: [child],

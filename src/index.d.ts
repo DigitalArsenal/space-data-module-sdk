@@ -1192,11 +1192,51 @@ export interface EncryptedEnvelope {
   recipientKeyIdBase64?: string | null;
   encRecordBase64?: string | null;
   pnmRecordBase64?: string | null;
-  saltBase64?: string | null;
-  ivBase64?: string | null;
+  /** The $ENC KEM_CIPHERTEXT (1088-byte ML-KEM-768 ciphertext), base64. */
+  kemCiphertextBase64?: string | null;
 }
 
 export function generateX25519Keypair(): Promise<X25519Keypair>;
+
+/** A protected-delivery recipient: privateKey is the 96-byte hybrid seed, publicKey 1216 bytes (X25519 || ML-KEM-768). */
+export interface X25519Mlkem768Keypair {
+  privateKey: Uint8Array;
+  publicKey: Uint8Array;
+}
+export function generateX25519Mlkem768Keypair(): Promise<X25519Mlkem768Keypair>;
+
+export const PROTECTED_DELIVERY_SCHEME: "x25519-mlkem768-hkdf-aes-256-gcm-rec";
+export const REMOVED_PROTECTED_DELIVERY_SCHEMES: readonly string[];
+export const MARKETPLACE_KEY_WRAP_ALGORITHM: "X25519-MLKEM768-HKDF-SHA256-AES-256-GCM-KMF";
+
+export class ProtectedDeliveryError extends Error {
+  code:
+    | "classical_delivery_refused"
+    | "missing_enc_record"
+    | "unsupported_key_exchange"
+    | "unsupported_symmetric_algorithm"
+    | "unsupported_key_derivation"
+    | "invalid_enc_record"
+    | "invalid_recipient_public_key"
+    | "invalid_recipient_private_key"
+    | "unsupported_key_wrap_algorithm"
+    | "unsupported_delivery_scheme"
+    | "invalid_envelope";
+}
+
+export type PublicKeyMaterialKind = "x25519-ml-kem-768" | "ml-dsa-65";
+export function encodePublicKeyMaterial(options: {
+  kind: PublicKeyMaterialKind;
+  keyId?: string;
+  publicKey: Uint8Array | string;
+  expiresAtMs?: number;
+}): Uint8Array;
+export function decodePublicKeyMaterial(bytes: Uint8Array): {
+  kind: PublicKeyMaterialKind;
+  keyId: string;
+  publicKey: Uint8Array;
+  expiresAtMs: number;
+};
 
 export interface MarketplaceArtifactBinding {
   listingId: string;
@@ -1231,6 +1271,8 @@ export interface MarketplaceContentKeyWrap {
   scope: string;
   expiresAtMs: number;
   providerEphemeralPublicKey: Uint8Array;
+  /** 1088-byte ML-KEM-768 ciphertext of the hybrid encapsulation. */
+  kemCiphertext: Uint8Array;
   nonce: Uint8Array;
   aad: Uint8Array;
   ciphertext: Uint8Array;
@@ -1273,48 +1315,55 @@ export function protectMarketplaceContent(options: {
   recipients: MarketplaceContentRecipient[];
   contentKey?: Uint8Array | ArrayBuffer | ArrayBufferView | number[] | null;
   contentNonce?: Uint8Array | ArrayBuffer | ArrayBufferView | number[] | null;
-  providerWrapKeyPair?: X25519Keypair | null;
+  /** 64-byte encapsulation randomness, for known-answer tests only. */
+  encapsulationSeed?: Uint8Array | null;
   wrapNonce?: Uint8Array | ArrayBuffer | ArrayBufferView | number[] | null;
 }): Promise<MarketplaceProtectedContent>;
 
-export type KeyAgreementProvider = (params: {
-  ephemeralPublicKey: Uint8Array;
+/** Resolves the 32-byte X-Wing shared secret behind the caller's custody boundary. */
+export type KeyDecapsulationProvider = (params: {
+  keyExchange: "X25519_MLKEM768";
+  x25519EphemeralPublicKey: Uint8Array;
+  kemCiphertext: Uint8Array;
   context: string;
-  keyExchange: string;
 }) => Promise<Uint8Array>;
 
 export function decryptMarketplaceContentKeyWrap(options: {
   wrap: MarketplaceContentKeyWrap;
   recipientPrivateKey?: Uint8Array | ArrayBuffer | ArrayBufferView | number[] | string;
-  keyAgreement?: KeyAgreementProvider;
+  keyDecapsulation?: KeyDecapsulationProvider;
 }): Promise<Uint8Array>;
 
 export function encryptBytesForRecipient(options: {
   plaintext: Uint8Array | ArrayBuffer;
+  /** 1216-byte hybrid X25519+ML-KEM-768 public key; a 32-byte X25519 key is refused. */
   recipientPublicKey: Uint8Array | string;
   context?: string;
-  senderKeyPair?: X25519Keypair;
   recipientKeyId?: Uint8Array | ArrayBuffer | string | null;
   schemaHash?: Uint8Array | ArrayBuffer | string | null;
   rootType?: string | null;
+  /** 64-byte encapsulation randomness, for known-answer tests only. */
+  encapsulationSeed?: Uint8Array | null;
+  nonceStart?: Uint8Array | null;
+  timestamp?: number | null;
 }): Promise<EncryptedEnvelope>;
 
 export function decryptProtectedBytes(options: {
   protectedBytes: Uint8Array | ArrayBuffer;
   recipientPrivateKey?: Uint8Array | string;
-  keyAgreement?: KeyAgreementProvider;
+  keyDecapsulation?: KeyDecapsulationProvider;
 }): Promise<Uint8Array>;
 
 export function decryptBytesFromEnvelope(options: {
   envelope: EncryptedEnvelope;
-  recipientPrivateKey: Uint8Array | string;
+  recipientPrivateKey?: Uint8Array | string;
+  keyDecapsulation?: KeyDecapsulationProvider;
 }): Promise<Uint8Array>;
 
 export function encryptJsonForRecipient(options: {
   payload: unknown;
   recipientPublicKey: Uint8Array | string;
   context?: string;
-  senderKeyPair?: X25519Keypair;
 }): Promise<EncryptedEnvelope>;
 
 export function decryptJsonFromEnvelope(options: {
@@ -2312,9 +2361,9 @@ export class NodeHost {
     ): Promise<Uint8Array>;
     encryptForRecipient(options: {
       plaintext: Uint8Array | ArrayBuffer | ArrayBufferView | number[];
+      /** 1216-byte hybrid X25519+ML-KEM-768 public key. */
       recipientPublicKey: Uint8Array | ArrayBuffer | ArrayBufferView | number[];
       context?: string;
-      senderKeyPair?: X25519Keypair;
     }): Promise<EncryptedEnvelope>;
     decryptFromEnvelope(options: {
       envelope: EncryptedEnvelope;

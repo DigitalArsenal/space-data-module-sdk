@@ -31,12 +31,13 @@ function buildTestWasm() {
   ]);
 }
 
-const GOOD = "ab".repeat(32);
+// An ML-DSA-65 verification key is 1952 bytes: 3904 hex characters.
+const GOOD = "ab".repeat(1952);
 const MALFORMED = Object.freeze({
   "0x prefix": `0x${GOOD}`,
-  "63 characters": GOOD.slice(0, 63),
-  "65 characters": `${GOOD}a`,
-  "a non-hex character": `${GOOD.slice(0, 63)}g`,
+  "3903 characters": GOOD.slice(0, 3903),
+  "3905 characters": `${GOOD}a`,
+  "a non-hex character": `${GOOD.slice(0, 3903)}g`,
 });
 
 const isInvalidKey = (error) =>
@@ -131,7 +132,7 @@ test("an environment variable that yields no key (commas or blanks only) does no
     });
   }
   // An environment that yields a key still wins over the global.
-  const other = "cd".repeat(32);
+  const other = "cd".repeat(1952);
   await withSignerEnv({ env: `,${other},`, global: [GOOD] }, async () => {
     assert.deepEqual(resolveModuleSignaturePolicy({}), {
       trustedPublicKeys: [other],
@@ -299,4 +300,20 @@ test("a stripped file under a policy with a mistyped key is refused, never loade
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a 64-character (32-byte Ed25519) trusted key is refused as classical, in the policy, the environment and the global", async () => {
+  const ed25519Key = "ab".repeat(32);
+  const isClassical = (error) =>
+    error instanceof ModuleSignatureError && error.code === "classical_signature_refused";
+  assert.throws(
+    () => resolveModuleSignaturePolicy({ verifySignature: { trustedPublicKeys: [ed25519Key] } }),
+    isClassical,
+  );
+  await withSignerEnv({ env: ed25519Key }, async () => {
+    assert.throws(() => resolveModuleSignaturePolicy({}), isClassical);
+  });
+  await withSignerEnv({ global: [ed25519Key] }, async () => {
+    assert.throws(() => resolveModuleSignaturePolicy({}), isClassical);
+  });
 });

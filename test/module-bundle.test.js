@@ -17,6 +17,7 @@ import {
 } from "../src/bundle/codec.js";
 import {
   compileModuleFromSource,
+  createRecipientKeypairHex,
   protectModuleArtifact,
 } from "../src/compiler/compileModule.js";
 import {
@@ -230,7 +231,7 @@ test("rebundling replaces the prior REC trailer and preserves canonical hash", a
 test("encrypted publication protection keeps MBL, ENC, and PNM in one REC trailer", async () => {
   const manifest = createTestManifest();
   const compilation = await compileTestModule();
-  const recipientPublicKeyHex = "11".repeat(32);
+  const { publicKeyHex: recipientPublicKeyHex } = await createRecipientKeypairHex();
 
   const protectedArtifact = await protectModuleArtifact({
     manifest,

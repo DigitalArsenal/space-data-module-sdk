@@ -170,7 +170,7 @@
 </ul>
 <p>In practice this is the record a host inspects to determine what artifact was published and which signer attested to it.</p>
 <h3 id="mbl-signature-entry-domain-separation-statementdomain"><a class="anchor" href="#mbl-signature-entry-domain-separation-statementdomain" aria-hidden="true">#</a>MBL <code>signature</code> entry — domain separation (<code>statementDomain</code>)</h3>
-<p>The detached Ed25519 signature carried as the MBL bundle's <code>signature</code>-role entry has ONE form:</p>
+<p>The detached signature carried as the MBL bundle's <code>signature</code>-role entry is pure ML-DSA-65 (FIPS 204, empty context; <code>algorithm</code> <code>ml-dsa-65</code>, 1952-byte public key, 3309-byte signature). The verifier also admits <code>ml-dsa-87</code> and <code>slh-dsa-sha2-256s</code> entries; an <code>ed25519</code> entry is refused with <code>classical_signature_refused</code> before anything else about it is read. The entry has ONE form:</p>
 <div class="table-wrap"><table><thead><tr><th><code>statementDomain</code></th><th>signature covers</th></tr></thead><tbody><tr><td><code>SDN-MODULE-PUBLICATION-V1</code></td><td>`&quot;SDN-MODULE-PUBLICATION-V1&quot; \</td><td>\</td><td>0x00 \</td><td>\</td><td>sha256(portable)`</td></tr></tbody></table></div>
 <p><code>portable</code> is the trailer-stripped payload: the exact bytes the runtime instantiates and the node's capability policy identifies by content hash. The signature covers every byte of it (the code, every data segment, every custom section left in it) and none of the trailer: the MBL entries beside the signature, the manifest copy among them, are not signed. A host takes the manifest from the signed code, never from the trailer, and refuses an artifact whose trailer copy differs from the code's copy.</p>
 <p><code>signModuleArtifact</code> writes it (<code>signatureScope: &quot;publication&quot;</code>, the default and the only value), the same entry, field for field, as the node's signing endpoint; so does the CLI's <code>sign</code>. The entry's <code>signedHashHex</code> is REQUIRED and equal to sha256(portable) (<code>missing_signed_hash</code>, <code>hash_mismatch</code>), and its <code>signedHashAlgorithm</code> is REQUIRED and is the fixed label <code>sha256-canonical-module-hash</code>, the string the node writes; it is a label, not a description of the hash (<code>unsupported_hash_algorithm</code>).</p>
@@ -182,17 +182,20 @@
 <h3 id="enc-encrypted-delivery-extension"><a class="anchor" href="#enc-encrypted-delivery-extension" aria-hidden="true">#</a><code>ENC</code> encrypted-delivery extension</h3>
 <p><code>ENC</code> carries the decryption parameters for a transport-protected module:</p>
 <ul>
-<li>key exchange algorithm (<code>X25519</code>)</li>
-<li>symmetric algorithm (<code>AES_256_GCM</code>; wire enum value <code>1</code>)</li>
+<li>key exchange algorithm (<code>X25519_MLKEM768</code>, SDS <code>$ENC</code> 1.0.3 wire value <code>3</code>)</li>
+<li>symmetric algorithm (<code>AES_256_GCM</code>, wire value <code>1</code>)</li>
 <li>key-derivation function (<code>HKDF_SHA256</code>)</li>
-<li>ephemeral public key</li>
+<li><code>EPHEMERAL_PUBLIC_KEY</code>: the 32-byte X25519 ephemeral public key</li>
+<li><code>KEM_CIPHERTEXT</code>: the 1088-byte ML-KEM-768 ciphertext</li>
+<li><code>AUTH_TAG</code>: the 16-byte AES-GCM tag</li>
 <li>nonce start (the 12-byte AES-GCM IV)</li>
 <li>optional context, schema hash, recipient key id, and root type</li>
 </ul>
+<p>The scheme is <code>x25519-mlkem768-hkdf-aes-256-gcm-rec</code>: the X-Wing shared secret (X25519 + ML-KEM-768, byte-for-byte Go 1.26 <code>crypto/hpke.MLKEM768X25519()</code>) through HKDF-SHA256 (empty salt, the context as info) keys AES-256-GCM. The recipient key is 1216 bytes, X25519 first (<code>$KMF</code> <code>HybridX25519MlKem768Public</code>, encoding <code>HybridPublic</code>). A classical <code>X25519</code> record is refused with <code>classical_delivery_refused</code>.</p>
 <p>Encrypted delivery is authenticated:</p>
 <ul>
-<li>The protected payload bytes are laid out as <code>ciphertext || 16-byte GCM tag</code> (the <code>ENC</code> schema has no dedicated tag field).</li>
-<li>The encoded <code>ENC</code> FlatBuffer record itself is the GCM additional authenticated data (AAD), so the context, schema hash, root type, recipient key id, nonce, and ephemeral key are all bound to the ciphertext. Tampering with either the payload or the <code>ENC</code> record MUST cause decryption to fail.</li>
+<li>The protected payload bytes are the GCM ciphertext alone; the tag travels in <code>AUTH_TAG</code>.</li>
+<li>The encoded <code>ENC</code> FlatBuffer record without its <code>AUTH_TAG</code> is the GCM additional authenticated data (AAD), so the context, schema hash, root type, recipient key id, nonce, X25519 ephemeral key and ML-KEM ciphertext are all bound to the ciphertext. Tampering with either the payload or the <code>ENC</code> record MUST cause decryption to fail.</li>
 <li>Records labelled <code>AES_256_CTR</code> are rejected; the SDK neither produces nor decrypts unauthenticated CTR payloads.</li>
 </ul>
 <p>It describes how to decrypt the protected delivery payload. It does not imply a different module file format after decryption.</p>

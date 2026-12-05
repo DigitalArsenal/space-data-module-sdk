@@ -11,10 +11,17 @@ import {
 import {
   aesGcmDecrypt,
   aesGcmEncrypt,
+  generateX25519Mlkem768Keypair as generateHybridKeypair,
   hkdfBytes,
+  MLKEM768_CIPHERTEXT_SIZE,
   randomBytes,
+  X25519_MLKEM768_PUBLIC_KEY_SIZE,
+  X25519_MLKEM768_SEED_SIZE,
+  X25519_MLKEM768_SHARED_SECRET_SIZE,
+  X25519_MLKEM768_X25519_SIZE,
+  x25519Mlkem768Decapsulate,
+  x25519Mlkem768Encapsulate,
   x25519PublicKey,
-  x25519SharedSecret,
 } from "../utils/wasmCrypto.js";
 import {
   appendPublicationRecordCollection,
@@ -23,100 +30,178 @@ import {
   encodeEncRecord,
   encodePublicationRecordCollection,
   extractPublicationRecordCollection,
+  PROTECTED_DELIVERY_SCHEME,
+  REMOVED_PROTECTED_DELIVERY_SCHEMES,
 } from "./records.js";
 
+/**
+ * Protected module delivery is post-quantum hybrid only
+ * (DigitalArsenal/spacedatanetwork-stack#1628, zero backward compatibility):
+ *
+ *   X-Wing(X25519 + ML-KEM-768)  ->  HKDF-SHA256(ss, salt = "", info = context)
+ *                                ->  AES-256-GCM(nonce = NONCE_START,
+ *                                                aad = $ENC without AUTH_TAG)
+ *
+ * The $ENC 1.0.3 record carries KEY_EXCHANGE X25519_MLKEM768,
+ * EPHEMERAL_PUBLIC_KEY (32 B X25519), KEM_CIPHERTEXT (1088 B ML-KEM-768),
+ * SYMMETRIC AES_256_GCM, KEY_DERIVATION HKDF_SHA256 and AUTH_TAG (16 B). The
+ * payload before the $REC trailer is the GCM ciphertext alone.
+ *
+ * A classical X25519-only envelope (KEY_EXCHANGE X25519, or the removed
+ * "x25519-hkdf-aes-256-gcm[-rec]" schemes) is REFUSED by name
+ * (`classical_delivery_refused`), never decrypted.
+ */
+export const MARKETPLACE_KEY_WRAP_ALGORITHM =
+  "X25519-MLKEM768-HKDF-SHA256-AES-256-GCM-KMF";
+const REMOVED_MARKETPLACE_KEY_WRAP_ALGORITHMS = Object.freeze([
+  "X25519-HKDF-SHA256-AES-256-GCM-KMF",
+]);
 const GCM_TAG_LENGTH = 16;
 
-// The authenticated payload layout is ciphertext || 16-byte GCM tag. The ENC
-// FlatBuffer schema has no dedicated tag field, so the tag travels appended to
-// the ciphertext, mirroring the packed layout already used by the legacy
-// salt-based envelope format.
-function splitGcmPayload(payloadBytes) {
-  const payload = toUint8Array(payloadBytes);
-  if (payload.length < GCM_TAG_LENGTH) {
-    throw new Error("AES-256-GCM protected payload is truncated.");
-  }
-  return {
-    ciphertext: payload.subarray(0, payload.length - GCM_TAG_LENGTH),
-    tag: payload.subarray(payload.length - GCM_TAG_LENGTH),
-  };
-}
-
-function assertGcmEncRecord(enc) {
-  if (enc?.symmetric !== "AES_256_GCM") {
-    throw new Error(
-      `Unsupported ENC symmetric algorithm "${enc?.symmetric}"; only AES_256_GCM is supported.`,
-    );
+export class ProtectedDeliveryError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "ProtectedDeliveryError";
+    this.code = code;
   }
 }
 
-function normalizePublicKey(value) {
-  if (typeof value === "string") {
-    return hexToBytes(value);
-  }
-  return toUint8Array(value);
-}
-
-function normalizePrivateKey(value) {
-  if (typeof value === "string") {
-    return hexToBytes(value);
-  }
-  return toUint8Array(value);
-}
-
-async function deriveSharedSecret(privateKey, publicKey) {
-  return x25519SharedSecret(
-    normalizePrivateKey(privateKey),
-    normalizePublicKey(publicKey),
+function refuseClassical(label, what) {
+  return new ProtectedDeliveryError(
+    "classical_delivery_refused",
+    `${label}: ${what} is classical X25519-only; space-data-module-sdk 0.14.0 delivers protected modules only under ${PROTECTED_DELIVERY_SCHEME} (hybrid X25519 + ML-KEM-768). Re-encrypt to the recipient's 1216-byte hybrid public key.`,
   );
 }
 
-async function deriveAesKey(sharedSecret, salt, context) {
+// The ENC record is the GCM AAD, minus the AUTH_TAG it will carry: every
+// delivery parameter (key exchange, X25519 ephemeral key, ML-KEM ciphertext,
+// nonce, context, recipient key id, schema hash, root type, timestamp) is
+// authenticated alongside the ciphertext. encodeEncRecord() is deterministic
+// for a normalized record, so the decrypt path recomputes identical bytes.
+function encRecordAad(enc) {
+  return encodeEncRecord({ ...enc, authTag: null });
+}
+
+function assertHybridEncRecord(label, enc) {
+  if (!enc) {
+    throw new ProtectedDeliveryError("missing_enc_record", `${label}: no $ENC record.`);
+  }
+  if (enc.keyExchange === "X25519") {
+    throw refuseClassical(label, "the $ENC record's KEY_EXCHANGE (X25519)");
+  }
+  if (enc.keyExchange !== "X25519_MLKEM768") {
+    throw new ProtectedDeliveryError(
+      "unsupported_key_exchange",
+      `${label}: unsupported $ENC KEY_EXCHANGE "${enc.keyExchange}"; protected modules use X25519_MLKEM768.`,
+    );
+  }
+  if (enc.symmetric !== "AES_256_GCM") {
+    throw new ProtectedDeliveryError(
+      "unsupported_symmetric_algorithm",
+      `${label}: unsupported $ENC SYMMETRIC "${enc.symmetric}"; only AES_256_GCM is supported.`,
+    );
+  }
+  if (enc.keyDerivation !== "HKDF_SHA256") {
+    throw new ProtectedDeliveryError(
+      "unsupported_key_derivation",
+      `${label}: unsupported $ENC KEY_DERIVATION "${enc.keyDerivation}"; this SDK derives with HKDF_SHA256.`,
+    );
+  }
+  if (enc.ephemeralPublicKey?.length !== X25519_MLKEM768_X25519_SIZE) {
+    throw new ProtectedDeliveryError("invalid_enc_record", `${label}: X25519 ephemeral public key must be 32 bytes.`);
+  }
+  if (enc.kemCiphertext?.length !== MLKEM768_CIPHERTEXT_SIZE) {
+    throw new ProtectedDeliveryError("invalid_enc_record", `${label}: ML-KEM-768 ciphertext must be ${MLKEM768_CIPHERTEXT_SIZE} bytes.`);
+  }
+  if (enc.authTag?.length !== GCM_TAG_LENGTH) {
+    throw new ProtectedDeliveryError("invalid_enc_record", `${label}: AES-256-GCM AUTH_TAG must be ${GCM_TAG_LENGTH} bytes.`);
+  }
+  if (enc.nonceStart?.length !== 12) {
+    throw new ProtectedDeliveryError("invalid_enc_record", `${label}: NONCE_START must be 12 bytes.`);
+  }
+}
+
+function normalizeKeyBytes(value) {
+  if (typeof value === "string") {
+    return hexToBytes(value);
+  }
+  return toUint8Array(value);
+}
+
+function normalizeRecipientPublicKey(label, value) {
+  const publicKey = normalizeKeyBytes(value);
+  if (publicKey.length === X25519_MLKEM768_X25519_SIZE) {
+    throw refuseClassical(label, "the 32-byte recipient public key");
+  }
+  if (publicKey.length !== X25519_MLKEM768_PUBLIC_KEY_SIZE) {
+    throw new ProtectedDeliveryError(
+      "invalid_recipient_public_key",
+      `${label}: recipient public key must be ${X25519_MLKEM768_PUBLIC_KEY_SIZE} bytes (32 B X25519 || 1184 B ML-KEM-768), got ${publicKey.length}.`,
+    );
+  }
+  return publicKey;
+}
+
+function normalizeRecipientSeed(label, value) {
+  const seed = normalizeKeyBytes(value);
+  if (seed.length === X25519_MLKEM768_X25519_SIZE) {
+    throw refuseClassical(label, "the 32-byte recipient private key");
+  }
+  if (seed.length !== X25519_MLKEM768_SEED_SIZE) {
+    throw new ProtectedDeliveryError(
+      "invalid_recipient_private_key",
+      `${label}: recipient private key must be the ${X25519_MLKEM768_SEED_SIZE}-byte hybrid seed (X25519 sk || ML-KEM-768 d || z), got ${seed.length}.`,
+    );
+  }
+  return seed;
+}
+
+async function deriveAesKey(sharedSecret, context) {
   return hkdfBytes(
     sharedSecret,
-    salt,
+    new Uint8Array(0),
     new TextEncoder().encode(context),
     32,
   );
 }
 
-// SAW-M3: the recipient's raw private scalar never has to enter this module.
-// A caller (e.g. a browser session backed by hd-wallet-wasm) may supply a
-// `keyAgreement` provider that performs step 1 (the X25519 ECDH, the ONLY
-// step that needs the scalar) behind its own custody boundary and resolves
-// the 32-byte shared secret. Steps 2-3 (HKDF derive, AES-GCM) stay here —
-// public math, curve-agnostic, not duplicated into the wallet.
-function keyExchangeFromAlgorithm(algorithm) {
-  if (typeof algorithm !== "string" || !algorithm.length) {
-    return "X25519";
-  }
-  return algorithm.split("-")[0] || "X25519";
-}
-
+// The recipient's hybrid seed never has to enter this module: a caller (a
+// browser session backed by hd-wallet-wasm, a host keyslot) may supply a
+// `keyDecapsulation` provider that performs the X-Wing decapsulation (the
+// ONLY step that needs the seed) behind its own custody boundary and resolves
+// the 32-byte shared secret. HKDF and AES-GCM stay here.
 async function resolveSharedSecret(
   label,
-  { recipientPrivateKey, keyAgreement, ephemeralPublicKey, context, keyExchange },
+  { recipientPrivateKey, keyDecapsulation, ephemeralPublicKey, kemCiphertext, context },
 ) {
-  if (recipientPrivateKey && keyAgreement) {
+  if (recipientPrivateKey && keyDecapsulation) {
     throw new Error(
-      `${label} accepts either recipientPrivateKey or keyAgreement, not both.`,
+      `${label} accepts either recipientPrivateKey or keyDecapsulation, not both.`,
     );
   }
-  if (keyAgreement) {
+  if (keyDecapsulation) {
     const sharedSecret = toUint8Array(
-      await keyAgreement({ ephemeralPublicKey, context, keyExchange }),
+      await keyDecapsulation({
+        keyExchange: "X25519_MLKEM768",
+        x25519EphemeralPublicKey: ephemeralPublicKey,
+        kemCiphertext,
+        context,
+      }),
     );
-    if (sharedSecret.length !== 32) {
+    if (sharedSecret.length !== X25519_MLKEM768_SHARED_SECRET_SIZE) {
       throw new Error(
-        `${label} keyAgreement provider must resolve a 32-byte shared secret.`,
+        `${label} keyDecapsulation provider must resolve a 32-byte shared secret.`,
       );
     }
     return sharedSecret;
   }
   if (!recipientPrivateKey) {
-    throw new Error(`${label} requires recipientPrivateKey or keyAgreement.`);
+    throw new Error(`${label} requires recipientPrivateKey or keyDecapsulation.`);
   }
-  return deriveSharedSecret(recipientPrivateKey, ephemeralPublicKey);
+  return x25519Mlkem768Decapsulate(
+    normalizeRecipientSeed(label, recipientPrivateKey),
+    { x25519EphemeralPublicKey: ephemeralPublicKey, kemCiphertext },
+  );
 }
 
 function normalizeOptionalBytes(value) {
@@ -243,6 +328,11 @@ function decodeContentKeyMaterial(bytes) {
   return new Uint8Array(keyBytes);
 }
 
+/**
+ * A raw X25519 keypair. Classical key agreement for host crypto operations;
+ * it is NOT a protected-module delivery key (see
+ * {@link generateX25519Mlkem768Keypair}).
+ */
 export async function generateX25519Keypair() {
   const privateKey = await randomBytes(32);
   const publicKey = await x25519PublicKey(privateKey);
@@ -252,13 +342,23 @@ export async function generateX25519Keypair() {
   };
 }
 
+/**
+ * A protected-delivery recipient keypair: `privateKey` is the 96-byte hybrid
+ * seed (X25519 sk || ML-KEM-768 d || z), `publicKey` the 1216-byte hybrid
+ * public key (32 B X25519 || 1184 B ML-KEM-768).
+ */
+export async function generateX25519Mlkem768Keypair() {
+  const { seed, publicKey } = await generateHybridKeypair();
+  return { privateKey: seed, publicKey };
+}
+
 export async function protectMarketplaceContent({
   plaintext,
   artifact,
   recipients = [],
   contentKey = null,
   contentNonce = null,
-  providerWrapKeyPair = null,
+  encapsulationSeed = null,
   wrapNonce = null,
 } = {}) {
   if (!Array.isArray(recipients) || recipients.length === 0) {
@@ -282,8 +382,10 @@ export async function protectMarketplaceContent({
   );
   const wrappedKeys = [];
   for (const recipient of recipients) {
-    const sender = providerWrapKeyPair ?? (await generateX25519Keypair());
-    const recipientPublicKey = normalizePublicKey(recipient.publicKey);
+    const recipientPublicKey = normalizeRecipientPublicKey(
+      "protectMarketplaceContent",
+      recipient.publicKey,
+    );
     const wrapIv = wrapNonce ? toUint8Array(wrapNonce) : await randomBytes(12);
     if (wrapIv.length !== 12) {
       throw new Error("AES-256-GCM key wrapping requires a 12-byte nonce.");
@@ -291,14 +393,14 @@ export async function protectMarketplaceContent({
     const wrapAad = createWrapAad({
       artifact: binding,
       recipient,
-      algorithm: "X25519-HKDF-SHA256-AES-256-GCM-KMF",
+      algorithm: MARKETPLACE_KEY_WRAP_ALGORITHM,
     });
-    const sharedSecret = await deriveSharedSecret(
-      sender.privateKey,
+    const encapsulation = await x25519Mlkem768Encapsulate(
       recipientPublicKey,
+      encapsulationSeed,
     );
     const wrapContext = `marketplace-content-key:${binding.providerId}:${binding.contentKeyId}:${recipient.recipientKeyId}`;
-    const wrapKey = await deriveAesKey(sharedSecret, new Uint8Array(0), wrapContext);
+    const wrapKey = await deriveAesKey(encapsulation.sharedSecret, wrapContext);
     const keyMaterial = encodeContentKeyMaterial({
       keyId: binding.contentKeyId,
       keyBytes,
@@ -306,7 +408,7 @@ export async function protectMarketplaceContent({
     });
     const wrapped = await aesGcmEncrypt(wrapKey, keyMaterial, wrapIv, wrapAad);
     wrappedKeys.push({
-      algorithm: "X25519-HKDF-SHA256-AES-256-GCM-KMF",
+      algorithm: MARKETPLACE_KEY_WRAP_ALGORITHM,
       contentKeyId: binding.contentKeyId,
       recipientPeerId: normalizeRequiredString(
         recipient.recipientPeerId,
@@ -321,7 +423,8 @@ export async function protectMarketplaceContent({
       grantId: normalizeRequiredString(recipient.grantId, "recipient.grantId"),
       scope: normalizeRequiredString(recipient.scope, "recipient.scope"),
       expiresAtMs: Number(recipient.expiresAtMs ?? 0),
-      providerEphemeralPublicKey: sender.publicKey,
+      providerEphemeralPublicKey: encapsulation.x25519EphemeralPublicKey,
+      kemCiphertext: encapsulation.kemCiphertext,
       nonce: wrapIv,
       aad: wrapAad,
       ciphertext: wrapped.ciphertext,
@@ -347,23 +450,35 @@ export async function protectMarketplaceContent({
 export async function decryptMarketplaceContentKeyWrap({
   wrap,
   recipientPrivateKey,
-  keyAgreement,
+  keyDecapsulation,
 } = {}) {
   if (!wrap) {
     throw new Error("decryptMarketplaceContentKeyWrap requires wrap.");
+  }
+  if (REMOVED_MARKETPLACE_KEY_WRAP_ALGORITHMS.includes(wrap.algorithm)) {
+    throw refuseClassical(
+      "decryptMarketplaceContentKeyWrap",
+      `the key wrap algorithm ${JSON.stringify(wrap.algorithm)}`,
+    );
+  }
+  if (wrap.algorithm !== MARKETPLACE_KEY_WRAP_ALGORITHM) {
+    throw new ProtectedDeliveryError(
+      "unsupported_key_wrap_algorithm",
+      `decryptMarketplaceContentKeyWrap: unsupported key wrap algorithm ${JSON.stringify(wrap.algorithm)}; expected ${MARKETPLACE_KEY_WRAP_ALGORITHM}.`,
+    );
   }
   const wrapContext = `marketplace-content-key:${wrap.providerId}:${wrap.contentKeyId}:${wrap.recipientKeyId}`;
   const sharedSecret = await resolveSharedSecret(
     "decryptMarketplaceContentKeyWrap",
     {
       recipientPrivateKey,
-      keyAgreement,
-      ephemeralPublicKey: wrap.providerEphemeralPublicKey,
+      keyDecapsulation,
+      ephemeralPublicKey: toUint8Array(wrap.providerEphemeralPublicKey),
+      kemCiphertext: toUint8Array(wrap.kemCiphertext ?? []),
       context: wrapContext,
-      keyExchange: keyExchangeFromAlgorithm(wrap.algorithm),
     },
   );
-  const wrapKey = await deriveAesKey(sharedSecret, new Uint8Array(0), wrapContext);
+  const wrapKey = await deriveAesKey(sharedSecret, wrapContext);
   const keyMaterial = await aesGcmDecrypt(
     wrapKey,
     wrap.ciphertext,
@@ -374,117 +489,95 @@ export async function decryptMarketplaceContentKeyWrap({
   return decodeContentKeyMaterial(keyMaterial);
 }
 
-async function encryptBytesLegacy({
-  plaintext,
-  recipientPublicKey,
-  context = "space-data-module-sdk/package",
-  senderKeyPair = null,
-} = {}) {
-  const sender = senderKeyPair ?? (await generateX25519Keypair());
-  const salt = await randomBytes(32);
-  const iv = await randomBytes(12);
-  const sharedSecret = await deriveSharedSecret(
-    sender.privateKey,
-    recipientPublicKey,
-  );
-  const aesKey = await deriveAesKey(sharedSecret, salt, context);
-  const { ciphertext, tag } = await aesGcmEncrypt(
+async function decryptWithEncRecord(label, { enc, ciphertext, recipientPrivateKey, keyDecapsulation }) {
+  assertHybridEncRecord(label, enc);
+  const sharedSecret = await resolveSharedSecret(label, {
+    recipientPrivateKey,
+    keyDecapsulation,
+    ephemeralPublicKey: enc.ephemeralPublicKey,
+    kemCiphertext: enc.kemCiphertext,
+    context: enc.context ?? "",
+  });
+  const aesKey = await deriveAesKey(sharedSecret, enc.context ?? "");
+  return aesGcmDecrypt(
     aesKey,
-    toUint8Array(plaintext),
-    iv,
+    toUint8Array(ciphertext),
+    enc.authTag,
+    enc.nonceStart,
+    encRecordAad(enc),
   );
-  const packedCiphertext = new Uint8Array(ciphertext.length + tag.length);
-  packedCiphertext.set(ciphertext, 0);
-  packedCiphertext.set(tag, ciphertext.length);
-  return {
-    version: 1,
-    scheme: "x25519-hkdf-aes-256-gcm",
-    context,
-    senderPublicKeyBase64: bytesToBase64(sender.publicKey),
-    saltBase64: bytesToBase64(salt),
-    ivBase64: bytesToBase64(iv),
-    ciphertextBase64: bytesToBase64(packedCiphertext),
-  };
 }
 
 export async function decryptProtectedBytes({
   protectedBytes,
   recipientPrivateKey,
-  keyAgreement,
+  keyDecapsulation,
 } = {}) {
   const parsed = extractPublicationRecordCollection(protectedBytes);
   if (!parsed?.enc) {
     return toUint8Array(protectedBytes);
   }
-  assertGcmEncRecord(parsed.enc);
-  const sharedSecret = await resolveSharedSecret("decryptProtectedBytes", {
+  return decryptWithEncRecord("decryptProtectedBytes", {
+    enc: parsed.enc,
+    ciphertext: parsed.payloadBytes,
     recipientPrivateKey,
-    keyAgreement,
-    ephemeralPublicKey: parsed.enc.ephemeralPublicKey,
-    context: parsed.enc.context ?? "",
-    keyExchange: parsed.enc.keyExchange,
+    keyDecapsulation,
   });
-  const aesKey = await deriveAesKey(
-    sharedSecret,
-    new Uint8Array(0),
-    parsed.enc.context ?? "",
-  );
-  const { ciphertext, tag } = splitGcmPayload(parsed.payloadBytes);
-  return aesGcmDecrypt(
-    aesKey,
-    ciphertext,
-    tag,
-    parsed.enc.nonceStart,
-    encodeEncRecord(parsed.enc),
-  );
 }
 
+/**
+ * Encrypt bytes to a recipient's 1216-byte hybrid X25519+ML-KEM-768 public
+ * key under {@link PROTECTED_DELIVERY_SCHEME}. `encapsulationSeed` (64 B) and
+ * `nonceStart` (12 B) make the output deterministic, for known-answer tests
+ * only; production leaves them unset.
+ */
 export async function encryptBytesForRecipient({
   plaintext,
   recipientPublicKey,
   context = "space-data-module-sdk/package",
-  senderKeyPair = null,
   recipientKeyId = null,
   schemaHash = null,
   rootType = null,
+  encapsulationSeed = null,
+  nonceStart = null,
+  timestamp = null,
 } = {}) {
   if (!recipientPublicKey) {
     throw new Error("encryptBytesForRecipient requires recipientPublicKey.");
   }
-  const sender = senderKeyPair ?? (await generateX25519Keypair());
-  const nonceStart = await randomBytes(12);
-  const sharedSecret = await deriveSharedSecret(
-    sender.privateKey,
+  const publicKey = normalizeRecipientPublicKey(
+    "encryptBytesForRecipient",
     recipientPublicKey,
   );
-  const aesKey = await deriveAesKey(sharedSecret, new Uint8Array(0), context);
+  const nonce = nonceStart ? toUint8Array(nonceStart) : await randomBytes(12);
+  if (nonce.length !== 12) {
+    throw new Error("encryptBytesForRecipient nonceStart must be 12 bytes.");
+  }
+  const encapsulation = await x25519Mlkem768Encapsulate(publicKey, encapsulationSeed);
+  const aesKey = await deriveAesKey(encapsulation.sharedSecret, context);
   const enc = {
     version: 1,
-    keyExchange: "X25519",
+    keyExchange: "X25519_MLKEM768",
     symmetric: "AES_256_GCM",
     keyDerivation: "HKDF_SHA256",
-    ephemeralPublicKey: sender.publicKey,
-    nonceStart,
+    ephemeralPublicKey: encapsulation.x25519EphemeralPublicKey,
+    kemCiphertext: encapsulation.kemCiphertext,
+    nonceStart: nonce,
     recipientKeyId,
     context,
     schemaHash,
     rootType,
-    timestamp: Date.now(),
+    timestamp: timestamp ?? Date.now(),
+    authTag: null,
   };
-  // The encoded ENC record doubles as the GCM AAD so every delivery parameter
-  // (context, schema hash, root type, recipient key id, nonce, ephemeral key)
-  // is authenticated alongside the ciphertext. encodeEncRecord() is
-  // deterministic for a normalized record, so decrypt paths recompute the
-  // identical bytes from the parsed ENC record.
   const { ciphertext, tag } = await aesGcmEncrypt(
     aesKey,
     toUint8Array(plaintext),
-    nonceStart,
-    encodeEncRecord(enc),
+    nonce,
+    encRecordAad(enc),
   );
-  const payloadBytes = new Uint8Array(ciphertext.length + tag.length);
-  payloadBytes.set(ciphertext, 0);
-  payloadBytes.set(tag, ciphertext.length);
+  enc.authTag = toUint8Array(tag);
+  const payloadBytes = toUint8Array(ciphertext);
   const recordCollectionBytes = encodePublicationRecordCollection({ enc });
   const protectedBlobBytes = appendPublicationRecordCollection(
     payloadBytes,
@@ -500,62 +593,48 @@ export async function encryptBytesForRecipient({
     },
     enc,
     context,
+    scheme: PROTECTED_DELIVERY_SCHEME,
   });
 }
 
 export async function decryptBytesFromEnvelope({
   envelope,
   recipientPrivateKey,
+  keyDecapsulation,
 } = {}) {
-  if (!envelope || !recipientPrivateKey) {
+  if (!envelope || (!recipientPrivateKey && !keyDecapsulation)) {
     throw new Error(
-      "decryptBytesFromEnvelope requires envelope and recipientPrivateKey.",
+      "decryptBytesFromEnvelope requires envelope and recipientPrivateKey (or keyDecapsulation).",
+    );
+  }
+  const scheme = String(envelope.scheme ?? "").trim();
+  if (REMOVED_PROTECTED_DELIVERY_SCHEMES.includes(scheme)) {
+    throw refuseClassical("decryptBytesFromEnvelope", `the envelope scheme ${JSON.stringify(scheme)}`);
+  }
+  if (scheme !== PROTECTED_DELIVERY_SCHEME) {
+    throw new ProtectedDeliveryError(
+      "unsupported_delivery_scheme",
+      `decryptBytesFromEnvelope: unsupported envelope scheme ${JSON.stringify(scheme)}; expected ${PROTECTED_DELIVERY_SCHEME}.`,
     );
   }
   if (envelope.protectedBlobBase64) {
     return decryptProtectedBytes({
       protectedBytes: base64ToBytes(envelope.protectedBlobBase64),
       recipientPrivateKey,
+      keyDecapsulation,
     });
   }
   if (envelope.ciphertextBase64 && envelope.encRecordBase64) {
-    const encRecordBytes = base64ToBytes(envelope.encRecordBase64);
-    const enc = decodeEncRecord(encRecordBytes);
-    assertGcmEncRecord(enc);
-    const sharedSecret = await deriveSharedSecret(
+    return decryptWithEncRecord("decryptBytesFromEnvelope", {
+      enc: decodeEncRecord(base64ToBytes(envelope.encRecordBase64)),
+      ciphertext: base64ToBytes(envelope.ciphertextBase64),
       recipientPrivateKey,
-      enc.ephemeralPublicKey,
-    );
-    const aesKey = await deriveAesKey(
-      sharedSecret,
-      new Uint8Array(0),
-      enc.context ?? envelope.context ?? "",
-    );
-    const { ciphertext, tag } = splitGcmPayload(
-      base64ToBytes(envelope.ciphertextBase64),
-    );
-    return aesGcmDecrypt(aesKey, ciphertext, tag, enc.nonceStart, encRecordBytes);
+      keyDecapsulation,
+    });
   }
-  const sharedSecret = await deriveSharedSecret(
-    recipientPrivateKey,
-    base64ToBytes(envelope.senderPublicKeyBase64),
-  );
-  const aesKey = await deriveAesKey(
-    sharedSecret,
-    base64ToBytes(envelope.saltBase64),
-    envelope.context,
-  );
-  const packedCiphertext = base64ToBytes(envelope.ciphertextBase64);
-  if (packedCiphertext.length < 16) {
-    throw new Error("Encrypted envelope payload is truncated.");
-  }
-  const ciphertext = packedCiphertext.slice(0, packedCiphertext.length - 16);
-  const tag = packedCiphertext.slice(packedCiphertext.length - 16);
-  return aesGcmDecrypt(
-    aesKey,
-    ciphertext,
-    tag,
-    base64ToBytes(envelope.ivBase64),
+  throw new ProtectedDeliveryError(
+    "invalid_envelope",
+    "decryptBytesFromEnvelope: the envelope carries neither protectedBlobBase64 nor ciphertextBase64 + encRecordBase64.",
   );
 }
 
@@ -574,6 +653,7 @@ export async function decryptJsonFromEnvelope(options = {}) {
 export async function decryptPublicationRecordCollection({
   protectedBytes,
   recipientPrivateKey,
+  keyDecapsulation,
 } = {}) {
   const parsed = extractPublicationRecordCollection(protectedBytes);
   if (!parsed) {
@@ -584,11 +664,90 @@ export async function decryptPublicationRecordCollection({
     };
   }
   const decryptedBytes = parsed.enc
-    ? await decryptProtectedBytes({ protectedBytes, recipientPrivateKey })
+    ? await decryptProtectedBytes({ protectedBytes, recipientPrivateKey, keyDecapsulation })
     : parsed.payloadBytes;
   return {
     payloadBytes: parsed.payloadBytes,
     decryptedBytes,
     publication: parsed,
+  };
+}
+
+// ---- $KMF 1.82.3 public key material -------------------------------------
+
+const PUBLIC_KEY_MATERIAL = Object.freeze({
+  "x25519-ml-kem-768": {
+    algorithm: keyMaterialAlgorithm.HybridX25519MlKem768Public,
+    encoding: keyMaterialEncoding.HybridPublic,
+    role: keyMaterialRole.DecryptKey,
+    size: X25519_MLKEM768_PUBLIC_KEY_SIZE,
+  },
+  "ml-dsa-65": {
+    algorithm: keyMaterialAlgorithm.MlDsa65Public,
+    encoding: keyMaterialEncoding.MlDsaPublic,
+    role: keyMaterialRole.VerificationKey,
+    size: 1952,
+  },
+});
+
+/**
+ * Encode a public key as a $KMF 1.82.3 record: a protected-delivery recipient
+ * key (`kind: "x25519-ml-kem-768"`, HybridX25519MlKem768Public / HybridPublic,
+ * 1216 B) or a module signer key (`kind: "ml-dsa-65"`, MlDsa65Public /
+ * MlDsaPublic, 1952 B).
+ */
+export function encodePublicKeyMaterial({ kind, keyId = "", publicKey, expiresAtMs = 0 } = {}) {
+  const spec = PUBLIC_KEY_MATERIAL[kind];
+  if (!spec) {
+    throw new Error(`encodePublicKeyMaterial: unsupported kind ${JSON.stringify(kind)}.`);
+  }
+  const keyBytes = normalizeKeyBytes(publicKey);
+  if (keyBytes.length !== spec.size) {
+    throw new Error(`encodePublicKeyMaterial: a ${kind} public key is ${spec.size} bytes, got ${keyBytes.length}.`);
+  }
+  const builder = new flatbuffers.Builder(keyBytes.length + 128);
+  const keyIdOffset = builder.createString(String(keyId ?? ""));
+  const keyBytesOffset = KMF.createKeyBytesVector(builder, keyBytes);
+  const root = KMF.createKMF(
+    builder,
+    keyIdOffset,
+    spec.role,
+    spec.algorithm,
+    spec.encoding,
+    keyBytesOffset,
+    1,
+    BigInt(Number(expiresAtMs ?? 0)),
+  );
+  KMF.finishKMFBuffer(builder, root);
+  return builder.asUint8Array();
+}
+
+/** Decode a $KMF public key record written by {@link encodePublicKeyMaterial}. */
+export function decodePublicKeyMaterial(bytes) {
+  const bb = new flatbuffers.ByteBuffer(toUint8Array(bytes));
+  if (!KMF.bufferHasIdentifier(bb)) {
+    throw new Error("decodePublicKeyMaterial: not a $KMF record.");
+  }
+  const kmf = KMF.getRootAsKMF(bb);
+  const kind = Object.keys(PUBLIC_KEY_MATERIAL).find(
+    (name) =>
+      PUBLIC_KEY_MATERIAL[name].algorithm === kmf.ALGORITHM() &&
+      PUBLIC_KEY_MATERIAL[name].encoding === kmf.ENCODING(),
+  );
+  if (!kind) {
+    if (kmf.ALGORITHM() === keyMaterialAlgorithm.X25519Public) {
+      throw refuseClassical("decodePublicKeyMaterial", "the $KMF X25519Public key");
+    }
+    throw new Error(`decodePublicKeyMaterial: unsupported $KMF algorithm ${kmf.ALGORITHM()} / encoding ${kmf.ENCODING()}.`);
+  }
+  const publicKey = new Uint8Array(kmf.keyBytesArray() ?? []);
+  if (publicKey.length !== PUBLIC_KEY_MATERIAL[kind].size) {
+    throw new Error(`decodePublicKeyMaterial: ${kind} key is ${publicKey.length} bytes.`);
+  }
+  return {
+    kind,
+    keyId: kmf.KEY_ID() ?? "",
+    publicKey,
+    expiresAtMs: Number(kmf.EXPIRES_AT()),
   };
 }

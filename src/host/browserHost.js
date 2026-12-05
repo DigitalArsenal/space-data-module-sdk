@@ -285,8 +285,10 @@ async function resolveKeySlotMaterial(walletSignAdapter, slotId) {
 
 // keyslotSign performs a host-side signature over a guest-supplied payload
 // using the named slot's private key. Request:
-//   {slotId, payload: base64, algorithm?: "ed25519" | "secp256k1"}
-// algorithm defaults to "ed25519". Response: {signature: base64, algorithm}.
+//   {slotId, payload: base64, algorithm?: "ed25519" | "secp256k1" | "ml-dsa-65"}
+// algorithm defaults to "ed25519". "ml-dsa-65" is pure ML-DSA-65 (FIPS 204,
+// deterministic, empty context) from a 32-byte seed slot, the same bytes the
+// Node host returns. Response: {signature: base64, algorithm}.
 // The slot's key material never appears in the response. Mirrors
 // handleKeyslotSign() in keyslot.go.
 async function keyslotSign(walletSignAdapter, wasmWallet, params = {}) {
@@ -314,6 +316,21 @@ async function keyslotSign(walletSignAdapter, wasmWallet, params = {}) {
       wasmWallet.curves.ed25519.sign(payload, keyMaterial),
     );
     return { signature: bytesToBase64(signature), algorithm: "ed25519" };
+  }
+
+  if (algorithm === "ml-dsa-65") {
+    if (!wasmWallet?.pqc?.mlDsa?.sign) {
+      throw new Error(
+        "Browser host keyslot.sign ml-dsa-65 requires a preloaded hd-wallet-wasm 2.3.0 wasmWallet.",
+      );
+    }
+    if (keyMaterial.length !== 32) {
+      throw new Error(`keyslot "${slotId}" is not a 32-byte ml-dsa-65 seed`);
+    }
+    const signature = new Uint8Array(
+      wasmWallet.pqc.mlDsa.sign(65, keyMaterial, payload, { deterministic: true }),
+    );
+    return { signature: bytesToBase64(signature), algorithm: "ml-dsa-65" };
   }
 
   if (algorithm === "secp256k1") {
@@ -349,10 +366,24 @@ async function keyslotSign(walletSignAdapter, wasmWallet, params = {}) {
 // Response: {plaintext: base64}. Mirrors handleKeyslotUnwrap() in
 // keyslot.go, including the wire format where `ciphertext` is
 // (ciphertext || 16-byte GCM tag), per Go's crypto/cipher.GCM convention.
+//
+// algorithm "x25519-ml-kem-768": the slot holds the 96-byte hybrid seed and
+// the request adds kemCiphertext (base64, 1088 B); the shared secret is the
+// X-Wing decapsulation, everything after it is unchanged (Node host parity).
 async function keyslotUnwrap(walletSignAdapter, wasmWallet, params = {}) {
   const slotId = String(params.slotId ?? "").trim();
   if (!slotId) {
     throw new Error("slotId is required.");
+  }
+  const unwrapAlgorithm = String(params.algorithm ?? "").trim() || "x25519";
+  if (unwrapAlgorithm !== "x25519" && unwrapAlgorithm !== "x25519-ml-kem-768") {
+    throw new Error(`unsupported keyslot.unwrap algorithm: ${unwrapAlgorithm}`);
+  }
+  const hybrid = unwrapAlgorithm === "x25519-ml-kem-768";
+  if (hybrid && !wasmWallet?.pqc?.hybrid?.decapsulate) {
+    throw new Error(
+      "Browser host keyslot.unwrap x25519-ml-kem-768 requires a preloaded hd-wallet-wasm 2.3.0 wasmWallet.",
+    );
   }
   if (
     !wasmWallet?.curves?.x25519?.ecdh ||
@@ -364,9 +395,14 @@ async function keyslotUnwrap(walletSignAdapter, wasmWallet, params = {}) {
     );
   }
   const keyMaterial = await resolveKeySlotMaterial(walletSignAdapter, slotId);
-  if (keyMaterial.length !== 32) {
+  if (!hybrid && keyMaterial.length !== 32) {
     throw new Error(
       `keyslot "${slotId}" is not a 32-byte x25519 private key`,
+    );
+  }
+  if (hybrid && keyMaterial.length !== 96) {
+    throw new Error(
+      `keyslot "${slotId}" is not a 96-byte x25519-ml-kem-768 seed`,
     );
   }
 
@@ -389,9 +425,23 @@ async function keyslotUnwrap(walletSignAdapter, wasmWallet, params = {}) {
   const ciphertext = wireCiphertext.subarray(0, tagStart);
   const tag = wireCiphertext.subarray(tagStart);
 
-  const sharedSecret = new Uint8Array(
-    wasmWallet.curves.x25519.ecdh(keyMaterial, ephemeralPublicKey),
-  );
+  let sharedSecret;
+  if (hybrid) {
+    const kemCiphertext = base64ToBytes(String(params.kemCiphertext ?? ""));
+    if (ephemeralPublicKey.length !== 32 || kemCiphertext.length !== 1088) {
+      throw new Error(
+        "keyslot.unwrap x25519-ml-kem-768 requires a 32-byte ephemeralPublicKey and a 1088-byte kemCiphertext",
+      );
+    }
+    const full = new Uint8Array(32 + 1088);
+    full.set(ephemeralPublicKey, 0);
+    full.set(kemCiphertext, 32);
+    sharedSecret = new Uint8Array(wasmWallet.pqc.hybrid.decapsulate(keyMaterial, full));
+  } else {
+    sharedSecret = new Uint8Array(
+      wasmWallet.curves.x25519.ecdh(keyMaterial, ephemeralPublicKey),
+    );
+  }
   const aesKey = new Uint8Array(
     wasmWallet.utils.hkdf(
       sharedSecret,

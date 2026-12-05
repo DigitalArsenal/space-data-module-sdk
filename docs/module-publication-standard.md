@@ -114,8 +114,12 @@ published and which signer attested to it.
 
 ### MBL `signature` entry — domain separation (`statementDomain`)
 
-The detached Ed25519 signature carried as the MBL bundle's `signature`-role
-entry has ONE form:
+The detached signature carried as the MBL bundle's `signature`-role entry is
+pure ML-DSA-65 (FIPS 204, empty context; `algorithm` `ml-dsa-65`, 1952-byte
+public key, 3309-byte signature). The verifier also admits `ml-dsa-87` and
+`slh-dsa-sha2-256s` entries; an `ed25519` entry is refused with
+`classical_signature_refused` before anything else about it is read. The entry
+has ONE form:
 
 | `statementDomain`            | signature covers                                    |
 | ---------------------------- | --------------------------------------------------- |
@@ -184,21 +188,31 @@ verdict; the JS suite states those differences by name.
 
 `ENC` carries the decryption parameters for a transport-protected module:
 
-- key exchange algorithm (`X25519`)
-- symmetric algorithm (`AES_256_GCM`; wire enum value `1`)
+- key exchange algorithm (`X25519_MLKEM768`, SDS `$ENC` 1.0.3 wire value `3`)
+- symmetric algorithm (`AES_256_GCM`, wire value `1`)
 - key-derivation function (`HKDF_SHA256`)
-- ephemeral public key
+- `EPHEMERAL_PUBLIC_KEY`: the 32-byte X25519 ephemeral public key
+- `KEM_CIPHERTEXT`: the 1088-byte ML-KEM-768 ciphertext
+- `AUTH_TAG`: the 16-byte AES-GCM tag
 - nonce start (the 12-byte AES-GCM IV)
 - optional context, schema hash, recipient key id, and root type
 
+The scheme is `x25519-mlkem768-hkdf-aes-256-gcm-rec`: the X-Wing shared secret
+(X25519 + ML-KEM-768, byte-for-byte Go 1.26 `crypto/hpke.MLKEM768X25519()`)
+through HKDF-SHA256 (empty salt, the context as info) keys AES-256-GCM. The
+recipient key is 1216 bytes, X25519 first (`$KMF` `HybridX25519MlKem768Public`,
+encoding `HybridPublic`). A classical `X25519` record is refused with
+`classical_delivery_refused`.
+
 Encrypted delivery is authenticated:
 
-- The protected payload bytes are laid out as `ciphertext || 16-byte GCM tag`
-  (the `ENC` schema has no dedicated tag field).
-- The encoded `ENC` FlatBuffer record itself is the GCM additional
-  authenticated data (AAD), so the context, schema hash, root type, recipient
-  key id, nonce, and ephemeral key are all bound to the ciphertext. Tampering
-  with either the payload or the `ENC` record MUST cause decryption to fail.
+- The protected payload bytes are the GCM ciphertext alone; the tag travels in
+  `AUTH_TAG`.
+- The encoded `ENC` FlatBuffer record without its `AUTH_TAG` is the GCM
+  additional authenticated data (AAD), so the context, schema hash, root type,
+  recipient key id, nonce, X25519 ephemeral key and ML-KEM ciphertext are all
+  bound to the ciphertext. Tampering with either the payload or the `ENC`
+  record MUST cause decryption to fail.
 - Records labelled `AES_256_CTR` are rejected; the SDK neither produces nor
   decrypts unauthenticated CTR payloads.
 

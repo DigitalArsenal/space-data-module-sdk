@@ -10,19 +10,41 @@ import {
   extractPublicationRecordCollection,
 } from "../transport/records.js";
 import {
-  ed25519PublicKey,
-  ed25519Sign,
-  ed25519Verify,
+  mldsa65PublicKey,
+  mldsa65Sign,
+  PQ_SIGNATURE_ALGORITHMS,
+  pqSignatureVerify,
 } from "../utils/wasmCrypto.js";
+import {
+  SDK_TEST_SIGNER_KEY_ID,
+  SDK_TEST_SIGNER_PUBLIC_KEY_HEX,
+} from "./sdkTestSigner.js";
 import { sha256Bytes } from "../utils/crypto.js";
 import {
   DOMAIN_MODULE_PUBLICATION_V1,
+  DOMAIN_UPDATE_MANIFEST_V1,
+  DOMAIN_UPDATE_SIGNAL_V1,
   statement as buildSignatureStatement,
   trimGoWhitespace,
 } from "./sigdomain.js";
 import { ModuleBundleEntryRole } from "spacedatastandards.org/lib/js/MBL/main.js";
 
-export const MODULE_SIGNATURE_ALGORITHM = "ed25519";
+// Pure ML-DSA-65 (FIPS 204, empty context, deterministic): the one algorithm
+// this SDK SIGNS modules with (DigitalArsenal/spacedatanetwork-stack#1628).
+// The verifier also admits ML-DSA-87 and SLH-DSA-SHA2-256s where an entry
+// declares them; Ed25519 (and anything else classical) is REFUSED by name,
+// `classical_signature_refused` (zero backward compatibility).
+export const MODULE_SIGNATURE_ALGORITHM = "ml-dsa-65";
+export const MODULE_SIGNATURE_ALGORITHMS = Object.freeze(
+  Object.keys(PQ_SIGNATURE_ALGORITHMS),
+);
+const CLASSICAL_SIGNATURE_ALGORITHMS = Object.freeze([
+  "ed25519",
+  "secp256k1",
+  "ecdsa",
+  "p256",
+  "rsa",
+]);
 export const MODULE_SIGNATURE_ENTRY_ROLE = "signature";
 // The `signedHashAlgorithm` of the publication form: REQUIRED and fixed, the
 // exact string the node's publication signer writes next to its
@@ -36,14 +58,13 @@ export const MODULE_SIGNATURE_ENTRY_ROLE = "signature";
 // (the whole-bundle digest, BUNDLE_SIGNATURE_HASH_ALGORITHM).
 export const PUBLICATION_SIGNED_HASH_ALGORITHM =
   "sha256-canonical-module-hash";
-// The SDK's public TEST signer (keyId sdm-dev-test-2026), whose private half is
-// committed in test/support/dev-module-signing-keypair.json and therefore
-// public. A signature by this key shows only that the file was not damaged by
-// accident: anyone can sign anything with it. verifyModuleArtifact reports it
-// as testSigner by the verified KEY (the keyId in the entry is not signed and
-// says nothing).
-export const SDK_TEST_SIGNER_PUBLIC_KEY_HEX =
-  "cf4625795484d8efe18860141cfdeaaaed7bbee9209488405b6ddeac7543fe78";
+// The SDK's public TEST signer (keyId sdm-dev-test-pqc-2026, ML-DSA-65),
+// whose seed is committed in test/support/dev-module-signing-keypair.json and
+// therefore public. A signature by this key shows only that the file was not
+// damaged by accident: anyone can sign anything with it. verifyModuleArtifact
+// reports it as testSigner by the verified KEY (the keyId in the entry is not
+// signed and says nothing).
+export { SDK_TEST_SIGNER_KEY_ID, SDK_TEST_SIGNER_PUBLIC_KEY_HEX };
 
 export function isSdkTestSigner(publicKeyHex) {
   return (
@@ -56,7 +77,7 @@ export const BUNDLE_SIGNATURE_HASH_ALGORITHM =
   "sha256-sdn-module-bundle-v1";
 
 /**
- * The one signature form, `signatureScope: "publication"`: Ed25519 over
+ * The one signature form, `signatureScope: "publication"`: ML-DSA-65 over
  * `"SDN-MODULE-PUBLICATION-V1" || 0x00 || sha256(portable)`, an entry with the
  * same fields and values as the node's signing endpoint writes. "module" (the bare canonical
  * module digest) and "bundle" (the whole-bundle digest) were removed in 0.11.0
@@ -97,10 +118,16 @@ function hexToBytes(hex) {
   return out;
 }
 
-// A trusted key is exactly 64 hex characters (a 32-byte Ed25519 public key)
-// after trim and lowercase. Anything else that is not empty is REFUSED by
-// name: a key the operator named and the SDK silently dropped would leave a
-// policy that trusts nothing it was told to, or none at all (fail open).
+// A trusted key, after trim and lowercase, is the hex of a post-quantum
+// verification key: 3904 characters (ML-DSA-65, 1952 B), 5184 (ML-DSA-87,
+// 2592 B) or 128 (SLH-DSA-SHA2-256s, 64 B). A 64-character key is a 32-byte
+// Ed25519 key and is refused as classical. Anything else that is not empty is
+// REFUSED by name: a key the operator named and the SDK silently dropped
+// would leave a policy that trusts nothing it was told to, or none at all
+// (fail open).
+const TRUSTED_KEY_HEX_LENGTHS = Object.freeze(
+  Object.values(PQ_SIGNATURE_ALGORITHMS).map((spec) => spec.publicKeySize * 2),
+);
 // The list itself is undefined, null (no keys), an array or a comma-separated
 // string; any other value (a Set, an object, a number) is refused by name too,
 // never read as an empty list.
@@ -127,10 +154,16 @@ function normalizeTrustedPublicKeys(trustedPublicKeys) {
   for (const entry of list) {
     const key = String(entry ?? "").trim().toLowerCase();
     if (key === "") continue;
-    if (!/^[0-9a-f]{64}$/.test(key)) {
+    if (/^[0-9a-f]{64}$/.test(key)) {
+      throw new ModuleSignatureError(
+        "classical_signature_refused",
+        "a trusted signer key of 64 hex characters is a 32-byte Ed25519 key; module signers are post-quantum (ML-DSA-65: 3904 hex characters)",
+      );
+    }
+    if (!/^[0-9a-f]+$/.test(key) || !TRUSTED_KEY_HEX_LENGTHS.includes(key.length)) {
       throw new ModuleSignatureError(
         "invalid_trusted_key",
-        `a trusted signer key must be exactly 64 hex characters (a 32-byte Ed25519 public key, no 0x prefix); got ${key.length} characters`,
+        `a trusted signer key must be the hex of a post-quantum verification key (ML-DSA-65: 3904 hex characters; ML-DSA-87: 5184; SLH-DSA-SHA2-256s: 128; no 0x prefix); got ${key.length} characters`,
       );
     }
     keys.push(key);
@@ -274,10 +307,10 @@ function resolveSignatureScope(signatureScope) {
  * verify on both sides.
  */
 async function publicationSignatureEntry(seed, portable, keyId) {
-  const publicKey = await ed25519PublicKey(seed);
+  const publicKey = await mldsa65PublicKey(seed);
   const contentHashBytes = await sha256Bytes(new Uint8Array(portable));
   const signedHashHex = bytesToHex(contentHashBytes);
-  const signatureBytes = await ed25519Sign(
+  const signatureBytes = await mldsa65Sign(
     buildSignatureStatement(DOMAIN_MODULE_PUBLICATION_V1, contentHashBytes),
     seed,
   );
@@ -343,7 +376,7 @@ async function signEncryptedArtifact(protectedArtifact, seed, options, signature
 }
 
 /**
- * Sign a module artifact with an Ed25519 key and embed the detached signature
+ * Sign a module artifact with a pure ML-DSA-65 key and embed the detached signature
  * in the artifact's MBL bundle (sds.signature entry).
  *
  * One form, `signatureScope: "publication"` (the default and the only value):
@@ -369,18 +402,34 @@ async function signEncryptedArtifact(protectedArtifact, seed, options, signature
  *
  * @param {Uint8Array|ArrayBuffer} bytes - module artifact (raw wasm or single-file bundle)
  * @param {Object} options
- * @param {string} options.privateKeySeedHex - 32-byte Ed25519 seed, hex
+ * @param {string} options.privateKeySeedHex - 32-byte ML-DSA-65 seed (xi), hex
+ * @param {"ml-dsa-65"} [options.algorithm] - the one signing algorithm; any other value is refused
  * @param {string} [options.keyId] - identifier recorded alongside the signature
  * @param {"publication"} [options.signatureScope]
  * @returns {Promise<{wasmBytes: Uint8Array, signature: Object, canonicalModuleHashHex: string, signedHashHex: string, signatureScope: string}>}
  */
 export async function signModuleArtifact(bytes, options = {}) {
   const signatureScope = resolveSignatureScope(options.signatureScope);
+  const requestedAlgorithm = String(
+    options.algorithm ?? MODULE_SIGNATURE_ALGORITHM,
+  ).trim().toLowerCase();
+  if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(requestedAlgorithm)) {
+    throw new ModuleSignatureError(
+      "classical_signature_refused",
+      `module signatures are post-quantum; ${JSON.stringify(requestedAlgorithm)} is classical. Sign with ${JSON.stringify(MODULE_SIGNATURE_ALGORITHM)}.`,
+    );
+  }
+  if (requestedAlgorithm !== MODULE_SIGNATURE_ALGORITHM) {
+    throw new ModuleSignatureError(
+      "unsupported_algorithm",
+      `signModuleArtifact signs with ${JSON.stringify(MODULE_SIGNATURE_ALGORITHM)} only; got ${JSON.stringify(options.algorithm)}`,
+    );
+  }
   const seed = hexToBytes(options.privateKeySeedHex);
   if (seed.length !== 32) {
     throw new ModuleSignatureError(
       "invalid_seed",
-      "privateKeySeedHex must be a 32-byte hex Ed25519 seed",
+      "privateKeySeedHex must be a 32-byte hex ML-DSA-65 seed (xi)",
     );
   }
   const protectedArtifact = extractPublicationRecordCollection(bytes);
@@ -492,7 +541,13 @@ export async function signModuleArtifact(bytes, options = {}) {
 }
 
 /**
- * Verify a module artifact's embedded Ed25519 signature before loading.
+ * Verify a module artifact's embedded post-quantum signature before loading.
+ *
+ * The entry's `algorithm` selects the verifier: "ml-dsa-65" (the one this SDK
+ * signs with), "ml-dsa-87" or "slh-dsa-sha2-256s"; public key and signature
+ * widths are fixed per algorithm. An "ed25519" (or other classical) entry is
+ * refused by name, `classical_signature_refused`, before anything else about
+ * the signature is read: a classical module signature is never verified.
  *
  * ONE SIGNED FORM, the publication form:
  *
@@ -568,20 +623,27 @@ export async function verifyModuleArtifact(bytes, options = {}) {
   }
 
   const payload = decodeSignaturePayload(signatureEntry);
-  // Trimmed and case-folded, because the node is: `strings.EqualFold(
-  // strings.TrimSpace(payload.Algorithm), "ed25519")`. An exact match here
-  // would refuse an "ED25519" the node admits.
-  if (trimGoWhitespace(payload.algorithm).toLowerCase() !== MODULE_SIGNATURE_ALGORITHM) {
+  // Trimmed and case-folded, as the node folds it (strings.EqualFold over
+  // strings.TrimSpace): "ML-DSA-65" and "ml-dsa-65" are one algorithm.
+  const algorithm = trimGoWhitespace(payload.algorithm).toLowerCase();
+  if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(algorithm)) {
+    throw new ModuleSignatureError(
+      "classical_signature_refused",
+      `module signature algorithm ${JSON.stringify(payload.algorithm)} is classical; space-data-module-sdk 0.14.0 verifies post-quantum module signatures only (${MODULE_SIGNATURE_ALGORITHMS.join(", ")}). Sign the module again with ML-DSA-65.`,
+    );
+  }
+  const algorithmSpec = PQ_SIGNATURE_ALGORITHMS[algorithm];
+  if (!algorithmSpec) {
     throw new ModuleSignatureError(
       "unsupported_algorithm",
       `unsupported module signature algorithm: ${payload.algorithm}`,
     );
   }
   const signatureBytes = hexToBytes(payload.signatureHex);
-  if (signatureBytes.length !== 64) {
+  if (signatureBytes.length !== algorithmSpec.signatureSize) {
     throw new ModuleSignatureError(
       "invalid_signature",
-      "module signature must be 64 bytes",
+      `a ${algorithm} module signature must be ${algorithmSpec.signatureSize} bytes`,
     );
   }
   if (signatureBytes.every((byte) => byte === 0)) {
@@ -592,10 +654,10 @@ export async function verifyModuleArtifact(bytes, options = {}) {
   }
   const publicKeyHex = trimGoWhitespace(payload.publicKeyHex).toLowerCase();
   const publicKeyBytes = hexToBytes(publicKeyHex);
-  if (publicKeyBytes.length !== 32) {
+  if (publicKeyBytes.length !== algorithmSpec.publicKeySize) {
     throw new ModuleSignatureError(
       "invalid_public_key",
-      "module signer public key must be 32 bytes",
+      `a ${algorithm} module signer public key must be ${algorithmSpec.publicKeySize} bytes`,
     );
   }
 
@@ -696,7 +758,8 @@ export async function verifyModuleArtifact(bytes, options = {}) {
 
     requireTrustedSigner(DOMAIN_MODULE_PUBLICATION_V1);
 
-    const validStatement = await ed25519Verify(
+    const validStatement = await pqSignatureVerify(
+      algorithm,
       statementBytes,
       signatureBytes,
       publicKeyBytes,
@@ -714,6 +777,7 @@ export async function verifyModuleArtifact(bytes, options = {}) {
       verified: true,
       signed: true,
       keyId: payload.keyId ?? null,
+      algorithm,
       publicKeyHex,
       testSigner: isSdkTestSigner(publicKeyHex),
       statementDomain: DOMAIN_MODULE_PUBLICATION_V1,
@@ -755,6 +819,120 @@ export async function verifyModuleArtifact(bytes, options = {}) {
   );
 }
 
+// ---- update manifests and update signals ---------------------------------
+
+const UPDATE_STATEMENT_DOMAINS = Object.freeze([
+  DOMAIN_UPDATE_MANIFEST_V1,
+  DOMAIN_UPDATE_SIGNAL_V1,
+]);
+
+function resolveUpdateDomain(domain) {
+  if (!UPDATE_STATEMENT_DOMAINS.includes(domain)) {
+    throw new ModuleSignatureError(
+      "unsupported_statement_domain",
+      `update statements are signed under ${UPDATE_STATEMENT_DOMAINS.map((d) => JSON.stringify(d)).join(" or ")}; got ${JSON.stringify(domain)}`,
+    );
+  }
+  return domain;
+}
+
+/**
+ * Sign an update manifest (`SDN-UPDATE-MANIFEST-V1`) or update signal
+ * (`SDN-UPDATE-SIGNAL-V1`) statement with pure ML-DSA-65: the signature covers
+ * `domain || 0x00 || contentHash` (./sigdomain.js), so it can never be
+ * replayed as a module publication signature or across the two update
+ * domains.
+ *
+ * @param {Object} options
+ * @param {string} options.statementDomain - DOMAIN_UPDATE_MANIFEST_V1 or DOMAIN_UPDATE_SIGNAL_V1
+ * @param {Uint8Array} options.contentHash - 32 raw bytes (SHA-256 of the canonical manifest or signal)
+ * @param {string} options.privateKeySeedHex - 32-byte ML-DSA-65 seed, hex
+ * @param {string} [options.keyId]
+ */
+export async function signUpdateStatement(options = {}) {
+  const domain = resolveUpdateDomain(options.statementDomain);
+  const seed = hexToBytes(options.privateKeySeedHex);
+  if (seed.length !== 32) {
+    throw new ModuleSignatureError(
+      "invalid_seed",
+      "privateKeySeedHex must be a 32-byte hex ML-DSA-65 seed (xi)",
+    );
+  }
+  const statementBytes = buildSignatureStatement(domain, options.contentHash);
+  const [publicKey, signature] = await Promise.all([
+    mldsa65PublicKey(seed),
+    mldsa65Sign(statementBytes, seed),
+  ]);
+  return {
+    algorithm: MODULE_SIGNATURE_ALGORITHM,
+    keyId: options.keyId ?? null,
+    publicKeyHex: bytesToHex(publicKey),
+    signatureHex: bytesToHex(signature),
+    signedHashHex: bytesToHex(new Uint8Array(options.contentHash)),
+    statementDomain: domain,
+  };
+}
+
+/**
+ * Verify a signature written by {@link signUpdateStatement} against a
+ * trusted post-quantum signer set. Classical (Ed25519) entries are refused by
+ * name; a statement under any other domain is refused.
+ */
+export async function verifyUpdateStatement(entry = {}, options = {}) {
+  const trusted = normalizeTrustedPublicKeys(options.trustedPublicKeys);
+  const domain = resolveUpdateDomain(trimGoWhitespace(entry.statementDomain));
+  const algorithm = trimGoWhitespace(entry.algorithm).toLowerCase();
+  if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(algorithm)) {
+    throw new ModuleSignatureError(
+      "classical_signature_refused",
+      `update statement algorithm ${JSON.stringify(entry.algorithm)} is classical; update statements are signed with ML-DSA-65`,
+    );
+  }
+  const spec = PQ_SIGNATURE_ALGORITHMS[algorithm];
+  if (!spec) {
+    throw new ModuleSignatureError(
+      "unsupported_algorithm",
+      `unsupported update statement algorithm: ${entry.algorithm}`,
+    );
+  }
+  const contentHash = new Uint8Array(options.contentHash ?? []);
+  const declared = trimGoWhitespace(entry.signedHashHex).toLowerCase();
+  if (declared !== bytesToHex(contentHash)) {
+    throw new ModuleSignatureError(
+      "hash_mismatch",
+      `update statement covers ${declared}, the content hashes to ${bytesToHex(contentHash)}`,
+    );
+  }
+  const publicKeyHex = trimGoWhitespace(entry.publicKeyHex).toLowerCase();
+  const publicKey = hexToBytes(publicKeyHex);
+  const signature = hexToBytes(entry.signatureHex);
+  if (publicKey.length !== spec.publicKeySize || signature.length !== spec.signatureSize) {
+    throw new ModuleSignatureError(
+      "invalid_signature",
+      `a ${algorithm} update statement carries a ${spec.publicKeySize}-byte key and a ${spec.signatureSize}-byte signature`,
+    );
+  }
+  if (!trusted.includes(publicKeyHex)) {
+    throw new ModuleSignatureError(
+      "untrusted_signer",
+      "update statement signer public key is not in the trusted signer set",
+    );
+  }
+  const ok = await pqSignatureVerify(
+    algorithm,
+    buildSignatureStatement(domain, contentHash),
+    signature,
+    publicKey,
+  );
+  if (!ok) {
+    throw new ModuleSignatureError(
+      "invalid_signature",
+      "update statement signature verification failed",
+    );
+  }
+  return { verified: true, algorithm, statementDomain: domain, publicKeyHex };
+}
+
 function readEnv(name) {
   try {
     if (typeof process !== "undefined" && process?.env?.[name] !== undefined) {
@@ -783,8 +961,8 @@ function readEnv(name) {
  * key therefore always sets requireSignature, whatever it says about it.
  *
  * A MALFORMED KEY IS REFUSED, never dropped: any non-empty entry that is not
- * exactly 64 hex characters after trim and lowercase (a `0x` prefix, a
- * 63-character typo, a non-hex character) throws
+ * the hex of a post-quantum verification key after trim and lowercase (a `0x`
+ * prefix, a one-character typo, a non-hex character) throws
  * `ModuleSignatureError("invalid_trusted_key")`, so a typo can never turn the
  * check off. A list that is not undefined, null, an array or a string (a Set,
  * an object, a number) throws `invalid_trusted_key` as well. In the object

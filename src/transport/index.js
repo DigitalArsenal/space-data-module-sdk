@@ -1,13 +1,18 @@
 export {
   createMarketplaceContentAad,
   decryptProtectedBytes,
+  decodePublicKeyMaterial,
   decryptPublicationRecordCollection,
   decryptBytesFromEnvelope,
   decryptMarketplaceContentKeyWrap,
   decryptJsonFromEnvelope,
   encryptBytesForRecipient,
+  encodePublicKeyMaterial,
   encryptJsonForRecipient,
   generateX25519Keypair,
+  generateX25519Mlkem768Keypair,
+  MARKETPLACE_KEY_WRAP_ALGORITHM,
+  ProtectedDeliveryError,
   protectMarketplaceContent,
 } from "./pki.js";
 
@@ -34,6 +39,8 @@ export {
   extractPublicationRecordCollection,
   MAX_RUNTIME_LOCK_TTL_DAYS,
   MIN_RUNTIME_LOCK_TTL_DAYS,
+  PROTECTED_DELIVERY_SCHEME,
+  REMOVED_PROTECTED_DELIVERY_SCHEMES,
   signBuildProfile,
   stripPublicationRecordCollection,
   TRAILER_FOOTER_LENGTH,

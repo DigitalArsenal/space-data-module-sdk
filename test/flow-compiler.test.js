@@ -49,7 +49,7 @@ import {
   computeCanonicalModuleHash,
   createSingleFileBundle,
 } from "../src/bundle/wasm.js";
-import { ed25519PublicKey, ed25519Sign } from "../src/utils/wasmCrypto.js";
+import { mldsa65PublicKey, mldsa65Sign } from "../src/utils/wasmCrypto.js";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../bin/space-data-module.js", import.meta.url));
@@ -261,7 +261,7 @@ async function signedEmptyArtifact(seedByte, keyId) {
     bytes: signed.wasmBytes,
     sha256: createHash("sha256").update(signed.wasmBytes).digest("hex"),
     publisher: {
-      algorithm: "ed25519",
+      algorithm: "ml-dsa-65",
       keyId,
       publicKeyHex: signed.signature.publicKeyHex,
       developmentOnly: false,
@@ -2956,7 +2956,7 @@ async function flowLaneAdmits(vector, { allowTestSigner, developmentOnly = false
     guestLink: null,
     artifactBytes,
     publisherRecord: {
-      algorithm: "ed25519",
+      algorithm: "ml-dsa-65",
       keyId: "janus-vector-key",
       // The flow lane's trust set IS the node's publisher record, so the
       // vector's own trustedPublicKeysHex has to drive it. A vector that
@@ -3017,14 +3017,14 @@ test("a bare-digest module signature is refused by name, for composition too", a
   const portable = Uint8Array.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
   const seed = Uint8Array.from(Buffer.from("44".repeat(32), "hex"));
   const canonical = await computeCanonicalModuleHash(portable);
-  const publicKeyHex = Buffer.from(await ed25519PublicKey(seed)).toString("hex");
+  const publicKeyHex = Buffer.from(await mldsa65PublicKey(seed)).toString("hex");
   const legacy = await createSingleFileBundle({
     wasmBytes: portable,
     signature: {
-      algorithm: "ed25519",
+      algorithm: "ml-dsa-65",
       keyId: "legacy-bare-digest",
       publicKeyHex,
-      signatureHex: Buffer.from(await ed25519Sign(canonical.hashBytes, seed)).toString("hex"),
+      signatureHex: Buffer.from(await mldsa65Sign(canonical.hashBytes, seed)).toString("hex"),
       signedHashHex: canonical.hashHex,
       signedHashAlgorithm: "sha256-canonical-module-hash",
     },
