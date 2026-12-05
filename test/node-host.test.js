@@ -7,6 +7,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import nodeTls from "node:tls";
 
 import {
@@ -17,54 +19,33 @@ import {
 } from "../src/index.js";
 import { base64ToBytes, bytesToBase64, bytesToHex } from "../src/utils/encoding.js";
 
-const TEST_TLS_CERT = `-----BEGIN CERTIFICATE-----
-MIIDGjCCAgKgAwIBAgIUXyl+62iiajfhMAyHMjUfrmt8Q6MwDQYJKoZIhvcNAQEL
-BQAwFDESMBAGA1UEAwwJMTI3LjAuMC4xMB4XDTI2MDMxNzE4NDQyMloXDTI3MDMx
-NzE4NDQyMlowFDESMBAGA1UEAwwJMTI3LjAuMC4xMIIBIjANBgkqhkiG9w0BAQEF
-AAOCAQ8AMIIBCgKCAQEA3UatX9+rXpEHFb0jbql8xBoB1Go+TvCThscnZRyyIbn0
-fLSjMEy4SsacBVZ9AH3KO9WS/sJPunDQtNQg1dyvm7wqf+4OsnON8u7jX3Fy1kA5
-m1bTlT3bTYima9GiOXxxTeG+6B/AI82zYGF/ykZapeR0eNaFfKdk/qQ6oPOKKjQy
-9g0p2m9hKzCP8+fyvydTPC2sHR0o1kdjVuCp1h5Rn8X/Zg73RqWOjasvtaB5ZpNK
-CibzMIjJw1YKTMgcumMke+8jZ2/KbIMay6Z1wcezwHOu13opiqyA4OEYKJww/AmK
-kFCQhyj9YuF94mZlCoB1svo/4++ExJq9tZfKBpSgKQIDAQABo2QwYjAdBgNVHQ4E
-FgQUyRZ5MTbg/ynQqCKvsucxrtwbupEwHwYDVR0jBBgwFoAUyRZ5MTbg/ynQqCKv
-sucxrtwbupEwDwYDVR0TAQH/BAUwAwEB/zAPBgNVHREECDAGhwR/AAABMA0GCSqG
-SIb3DQEBCwUAA4IBAQBtKoaqkt1qOu19WDUBXG5rAZuVSYYPtfCfVLGVXmt7T9h1
-x+JQNw/oQm/KzSx9Ura3HznsHQcDIz1syzQWU13Hv7wYt8uaZC0O7NXfXAFl0VWJ
-Yxi75EzCKoWnrPW5uTnowajU71qe+45hUw9XedoTG+Qld+xcw1d8/5wVEiruG2aO
-kS8K6m83lA00XXb6VPPOZhkUme11J/m0NxmDPyItbIg0jQYKBIItSIdo3wGDUpTj
-XYmGfpllNqW2esEM0IVmP97lCrUffDQuxxrNznLLn2jTYsyUAy8CsV3rkfa2REZV
-rsu7CN8LPr/KPFKvo4K5P/10Dn+zcuV4NOHgPEc8
------END CERTIFICATE-----`;
+// A throwaway TLS identity for the loopback TLS tests, made at test time (no
+// key material is committed): a P-256 key and a self-signed certificate for
+// IP 127.0.0.1, which the client trusts as its CA.
+function createTestTlsIdentity() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sdm-node-host-tls-"));
+  try {
+    const keyPath = path.join(dir, "key.pem");
+    const certPath = path.join(dir, "cert.pem");
+    const made = spawnSync(
+      "openssl",
+      [
+        "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+        "-nodes", "-keyout", keyPath, "-out", certPath, "-days", "1",
+        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+      ],
+      { encoding: "utf8" },
+    );
+    if (made.status !== 0) {
+      throw new Error(`openssl could not make the test TLS identity: ${made.stderr || made.error}`);
+    }
+    return { key: readFileSync(keyPath, "utf8"), cert: readFileSync(certPath, "utf8") };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
-const TEST_TLS_KEY = `-----BEGIN PRIVATE KEY-----
-MIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQDdRq1f36tekQcV
-vSNuqXzEGgHUaj5O8JOGxydlHLIhufR8tKMwTLhKxpwFVn0Afco71ZL+wk+6cNC0
-1CDV3K+bvCp/7g6yc43y7uNfcXLWQDmbVtOVPdtNiKZr0aI5fHFN4b7oH8AjzbNg
-YX/KRlql5HR41oV8p2T+pDqg84oqNDL2DSnab2ErMI/z5/K/J1M8LawdHSjWR2NW
-4KnWHlGfxf9mDvdGpY6Nqy+1oHlmk0oKJvMwiMnDVgpMyBy6YyR77yNnb8psgxrL
-pnXBx7PAc67XeimKrIDg4RgonDD8CYqQUJCHKP1i4X3iZmUKgHWy+j/j74TEmr21
-l8oGlKApAgMBAAECggEARkg8qUcR12eZKH560pti1aatDhrwz4H6WcTH7oW+zpeR
-4Eo/yweTQazzwX5HFfDeW0Lq/aAaUs2ifM0j4MnHvV924Etsv6GUZKUb8yTFpOeh
-ZIWfjrenAGl28qgTLs8n7eTWDkSHctfTMbnGLSlLgYWeuQLqQz2oBnmDZbv1FpIG
-ZriZPk9EXUKVcQrF1xvHsv7SogiY+8tHIk344+/+OcnCWaFMpWrzhhGijQNH3Mdo
-mTX5jSu9hDFMI8qtBFtRUpaaV5lJJaulVEwaLbN71BGAKCKavI19ZzK0HaxOEunU
-glr+PmXDEeB4axduJYrI6t8ab8Jmbz6jfjAByv42QQKBgQD8sBEoZvCe+SGHkyDk
-fUQYgTgEZmXyA4G6PFQeLQKCckZGaI2MfkOe0IF80UC/o4Xa4al9lbvPoL/Oa2TB
-01XdFqgp2NgpyujErKbzX+aCpaYmPK1uwnl9Lj0vnHdAytiLOS6nhWkCOXMWjXu/
-zJC88oby37ya0TdUSN2KJgHN7wKBgQDgLTQWBvgiQ0oH8J1zxLiLa/lTF2Olv6IC
-RWHnuev3l6hOGf4X2/dffiHrL3gQu/pH/jOi0tDH9Ypsa6KCRM852BguUF4pNCOM
-O+fqWqC68uQcQwFt2sqaXgbxM2UjXMcK/y5/BzXUTcpdvpW5JzKknIoPozq1ZHg8
-ZyzFWZaLZwKBgQDsGM5PQ697uic795p6IxjnFIV0hwCl2eTyT8AA2elIXOGQk8v+
-A1PHJeZ260VmSbGdy8+Dic4Lt5S/l9RyzbWid7L0NqnykqZebTsoluhYFdJiU7tw
-i8Db18JPpBBAt8cQfoM6/woYi/kej1+a29Y41RqF/8rHlMfvto1YsR5qfQKBgQDN
-BWpqbstGgqXVJyDI/PQORpyKeoyezOj9DLlitW3yTZgWfb0d0wWlJvUcY5h6LYDT
-kM9mrUlWZuDHEZVZcFbZPyG2UbgcFNwh57PNaD8xWux2UG2hK4U5sp7Ev01TDwnW
-q9S5Rj3bwZ0/KQtDf27Yj3XQoWcS+CTikTWn86w0JwKBgQCS8bjIyX4tYs5qcUkT
-6dqZ5EgmoKfmSCwhzZLvrhrlwORuRj71MZPn12BHgCVesbDDGjpBQqdK79BSr0s/
-ZYvF1kFI5Hy9LnGCZd1YCQHSmoHzxsXoNgMEGLwzLBDErQRgVhEOQUyuRLCJeJS9
-ivLPMsWjndv+HMImd1i4VXNWRQ==
------END PRIVATE KEY-----`;
+const { key: TEST_TLS_KEY, cert: TEST_TLS_CERT } = createTestTlsIdentity();
 
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 

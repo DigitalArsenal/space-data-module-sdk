@@ -458,13 +458,13 @@ export async function decryptMarketplaceContentKeyWrap({
   if (REMOVED_MARKETPLACE_KEY_WRAP_ALGORITHMS.includes(wrap.algorithm)) {
     throw refuseClassical(
       "decryptMarketplaceContentKeyWrap",
-      `the key wrap algorithm ${JSON.stringify(wrap.algorithm)}`,
+      `the key wrap algorithm "${wrap.algorithm}"`,
     );
   }
   if (wrap.algorithm !== MARKETPLACE_KEY_WRAP_ALGORITHM) {
     throw new ProtectedDeliveryError(
       "unsupported_key_wrap_algorithm",
-      `decryptMarketplaceContentKeyWrap: unsupported key wrap algorithm ${JSON.stringify(wrap.algorithm)}; expected ${MARKETPLACE_KEY_WRAP_ALGORITHM}.`,
+      `decryptMarketplaceContentKeyWrap: unsupported key wrap algorithm "${wrap.algorithm}"; expected ${MARKETPLACE_KEY_WRAP_ALGORITHM}.`,
     );
   }
   const wrapContext = `marketplace-content-key:${wrap.providerId}:${wrap.contentKeyId}:${wrap.recipientKeyId}`;
@@ -609,12 +609,12 @@ export async function decryptBytesFromEnvelope({
   }
   const scheme = String(envelope.scheme ?? "").trim();
   if (REMOVED_PROTECTED_DELIVERY_SCHEMES.includes(scheme)) {
-    throw refuseClassical("decryptBytesFromEnvelope", `the envelope scheme ${JSON.stringify(scheme)}`);
+    throw refuseClassical("decryptBytesFromEnvelope", `the envelope scheme "${scheme}"`);
   }
   if (scheme !== PROTECTED_DELIVERY_SCHEME) {
     throw new ProtectedDeliveryError(
       "unsupported_delivery_scheme",
-      `decryptBytesFromEnvelope: unsupported envelope scheme ${JSON.stringify(scheme)}; expected ${PROTECTED_DELIVERY_SCHEME}.`,
+      `decryptBytesFromEnvelope: unsupported envelope scheme "${scheme}"; expected ${PROTECTED_DELIVERY_SCHEME}.`,
     );
   }
   if (envelope.protectedBlobBase64) {
@@ -699,7 +699,7 @@ const PUBLIC_KEY_MATERIAL = Object.freeze({
 export function encodePublicKeyMaterial({ kind, keyId = "", publicKey, expiresAtMs = 0 } = {}) {
   const spec = PUBLIC_KEY_MATERIAL[kind];
   if (!spec) {
-    throw new Error(`encodePublicKeyMaterial: unsupported kind ${JSON.stringify(kind)}.`);
+    throw new Error(`encodePublicKeyMaterial: unsupported kind "${kind}".`);
   }
   const keyBytes = normalizeKeyBytes(publicKey);
   if (keyBytes.length !== spec.size) {

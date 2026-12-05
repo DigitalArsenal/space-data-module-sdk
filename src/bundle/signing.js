@@ -416,13 +416,13 @@ export async function signModuleArtifact(bytes, options = {}) {
   if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(requestedAlgorithm)) {
     throw new ModuleSignatureError(
       "classical_signature_refused",
-      `module signatures are post-quantum; ${JSON.stringify(requestedAlgorithm)} is classical. Sign with ${JSON.stringify(MODULE_SIGNATURE_ALGORITHM)}.`,
+      `module signatures are post-quantum; "${requestedAlgorithm}" is classical. Sign with "${MODULE_SIGNATURE_ALGORITHM}".`,
     );
   }
   if (requestedAlgorithm !== MODULE_SIGNATURE_ALGORITHM) {
     throw new ModuleSignatureError(
       "unsupported_algorithm",
-      `signModuleArtifact signs with ${JSON.stringify(MODULE_SIGNATURE_ALGORITHM)} only; got ${JSON.stringify(options.algorithm)}`,
+      `signModuleArtifact signs with "${MODULE_SIGNATURE_ALGORITHM}" only; got "${options.algorithm}"`,
     );
   }
   const seed = hexToBytes(options.privateKeySeedHex);
@@ -629,7 +629,7 @@ export async function verifyModuleArtifact(bytes, options = {}) {
   if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(algorithm)) {
     throw new ModuleSignatureError(
       "classical_signature_refused",
-      `module signature algorithm ${JSON.stringify(payload.algorithm)} is classical; space-data-module-sdk 0.14.0 verifies post-quantum module signatures only (${MODULE_SIGNATURE_ALGORITHMS.join(", ")}). Sign the module again with ML-DSA-65.`,
+      `module signature algorithm "${payload.algorithm}" is classical; space-data-module-sdk 0.14.0 verifies post-quantum module signatures only (${MODULE_SIGNATURE_ALGORITHMS.join(", ")}). Sign the module again with ML-DSA-65.`,
     );
   }
   const algorithmSpec = PQ_SIGNATURE_ALGORITHMS[algorithm];
@@ -830,7 +830,7 @@ function resolveUpdateDomain(domain) {
   if (!UPDATE_STATEMENT_DOMAINS.includes(domain)) {
     throw new ModuleSignatureError(
       "unsupported_statement_domain",
-      `update statements are signed under ${UPDATE_STATEMENT_DOMAINS.map((d) => JSON.stringify(d)).join(" or ")}; got ${JSON.stringify(domain)}`,
+      `update statements are signed under ${UPDATE_STATEMENT_DOMAINS.map((d) => `"${d}"`).join(" or ")}; got "${domain}"`,
     );
   }
   return domain;
@@ -885,7 +885,7 @@ export async function verifyUpdateStatement(entry = {}, options = {}) {
   if (CLASSICAL_SIGNATURE_ALGORITHMS.includes(algorithm)) {
     throw new ModuleSignatureError(
       "classical_signature_refused",
-      `update statement algorithm ${JSON.stringify(entry.algorithm)} is classical; update statements are signed with ML-DSA-65`,
+      `update statement algorithm "${entry.algorithm}" is classical; update statements are signed with ML-DSA-65`,
     );
   }
   const spec = PQ_SIGNATURE_ALGORITHMS[algorithm];
