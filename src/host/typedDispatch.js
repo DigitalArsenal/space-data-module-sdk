@@ -250,9 +250,11 @@ function pnmEntry(e) {
 const p2pRecords = (v) => (binary(v?.records) ? { records: binary(v.records) } : {});
 
 // ---- keyslot, ipfs, pubsub, protocol: the Go node's request maps (bytes as base64) and answers ----------------------
-// the HostOps cryptoAlgorithm enum -> the handlers' algorithm names (the Go node's cryptoAlgorithmNames; "" = default)
+// the HostOps cryptoAlgorithm enum -> the handlers' algorithm names (the Go node's cryptoAlgorithmNames; "" = default).
+// MlDsa65 (ordinal 9) is what licensing/core sends for its ML-DSA-65 grant slot.
 const KEYSLOT_ALGORITHMS = {
   Default: "", Ed25519: "ed25519", Secp256k1: "secp256k1", X25519: "x25519", Sha256: "sha256", Sha512: "sha512", Aes256Gcm: "aes-256-gcm", HkdfSha256: "hkdf-sha256",
+  MlDsa65: "ml-dsa-65",
 };
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 /**
@@ -540,7 +542,11 @@ const ADAPTERS = {
   "keyslot.sign": {
     in: ({ params, raw }) => {
       const request = { slotId: str(params?.SLOT_ID) };
+      // An ordinal this SDK cannot name is refused, never signed with the host default (the Go node's "?").
       const algorithm = KEYSLOT_ALGORITHMS[enumName(cryptoAlgorithm, params?.ALGORITHM)];
+      if (algorithm === undefined) {
+        throw failed(`keyslot.sign: algorithm ${params?.ALGORITHM} is not served by this host`, "unsupported");
+      }
       if (algorithm) request.algorithm = algorithm;
       return rawBase64(request, "payload", raw, "payload");
     },
