@@ -666,6 +666,17 @@ function encodeDecodedWrappedHeader(builder, header) {
     header.schemaHash,
   );
   const rootTypeOffset = createOptionalString(builder, header.rootType);
+  // ENC 1.0.3: carried through unchanged when the header has them.
+  const kemCiphertextOffset = createOptionalVector(
+    builder,
+    ENC.createKemCiphertextVector,
+    header.kemCiphertext,
+  );
+  const authTagOffset = createOptionalVector(
+    builder,
+    ENC.createAuthTagVector,
+    header.authTag,
+  );
   return ENC.createENC(
     builder,
     Number(header.version ?? 1),
@@ -679,6 +690,8 @@ function encodeDecodedWrappedHeader(builder, header) {
     schemaHashOffset,
     rootTypeOffset,
     BigInt(header.timestamp ?? 0),
+    kemCiphertextOffset,
+    authTagOffset,
   );
 }
 
@@ -940,6 +953,9 @@ function normalizeKeyExchange(value) {
       return KeyExchange.Secp256k1;
     case "P256":
       return KeyExchange.P256;
+    case "X25519_MLKEM768":
+    case "X25519-MLKEM768":
+      return KeyExchange.X25519_MLKEM768;
     default:
       return KeyExchange.X25519;
   }
@@ -1045,6 +1061,8 @@ function keyExchangeName(value) {
       return "Secp256k1";
     case KeyExchange.P256:
       return "P256";
+    case KeyExchange.X25519_MLKEM768:
+      return "X25519_MLKEM768";
     default:
       return `UNKNOWN_${value}`;
   }

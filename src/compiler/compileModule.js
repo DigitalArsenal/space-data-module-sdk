@@ -68,7 +68,7 @@ import {
   encodePublicationRecordCollection,
   encryptBytesForRecipient,
   extractPublicationRecordCollection,
-  generateX25519Keypair,
+  generateX25519Mlkem768Keypair,
 } from "../transport/index.js";
 import { createSingleFileBundle } from "../bundle/index.js";
 import {
@@ -1714,8 +1714,10 @@ export async function protectModuleArtifact(options = {}) {
   };
 }
 
+// A protected-delivery recipient keypair: publicKeyHex is the 1216-byte
+// hybrid X25519+ML-KEM-768 public key, privateKeyHex the 96-byte hybrid seed.
 export async function createRecipientKeypairHex() {
-  const keypair = await generateX25519Keypair();
+  const keypair = await generateX25519Mlkem768Keypair();
   return {
     publicKeyHex: bytesToHex(keypair.publicKey),
     privateKeyHex: bytesToHex(keypair.privateKey),

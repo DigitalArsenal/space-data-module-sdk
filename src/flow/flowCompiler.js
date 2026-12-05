@@ -82,7 +82,7 @@ import { appendWasmCustomSection } from "../bundle/wasm.js";
 import { runtimeTargetSatisfies } from "../host/runtimeTargetGate.js";
 import { SDS_MANIFEST_SECTION_NAME } from "../bundle/constants.js";
 import {
-  SDK_TEST_SIGNER_PUBLIC_KEY_HEX,
+  SDK_TEST_SIGNER_KEY_ID,
   isSdkTestSigner,
   verifyModuleArtifact,
 } from "../bundle/signing.js";
@@ -313,12 +313,15 @@ async function verifyIsomorphicNodeArtifacts({
     // gated by that option.
     if (isSdkTestSigner(publisher?.publicKeyHex) && allowTestSigner !== true) {
       throw new Error(
-        `Isomorphic node "${checkedNode.nodeId}" is signed by the SDK's public test key (${SDK_TEST_SIGNER_PUBLIC_KEY_HEX}), a development signer; pass allowTestSigner: true to compile it.`,
+        `Isomorphic node "${checkedNode.nodeId}" is signed by the SDK's public test key (keyId ${SDK_TEST_SIGNER_KEY_ID}), a development signer; pass allowTestSigner: true to compile it.`,
       );
     }
-    if (!/^[0-9a-f]{64}$/.test(publisher?.publicKeyHex ?? "")) {
+    // A post-quantum verification key, hex: ML-DSA-65 (3904 characters),
+    // ML-DSA-87 (5184) or SLH-DSA-SHA2-256s (128). A 32-byte Ed25519 key is
+    // classical and refused by verifyModuleArtifact by name.
+    if (!/^[0-9a-f]+$/.test(publisher?.publicKeyHex ?? "") || ![3904, 5184, 128].includes(publisher.publicKeyHex.length)) {
       throw new Error(
-        `Isomorphic node "${checkedNode.nodeId}" publisher has no valid Ed25519 public key.`,
+        `Isomorphic node "${checkedNode.nodeId}" publisher has no valid post-quantum (ML-DSA-65) public key.`,
       );
     }
     let verification;

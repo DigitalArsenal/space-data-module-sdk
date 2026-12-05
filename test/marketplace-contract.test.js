@@ -45,14 +45,14 @@ import {
   extractGrantModuleDescriptor,
   extractPublicationRecordCollection,
   extractWrappedContentKey,
-  generateX25519Keypair,
+  generateX25519Mlkem768Keypair,
   protectMarketplaceContent,
   verifyFieldStreamMessageProviderSignature,
   verifyFieldStreamPolicyProviderSignature,
   validateLicensingGrant,
   verifyLicensingGrantProviderSignature,
 } from "../src/index.js";
-import { x25519SharedSecret } from "../src/utils/wasmCrypto.js";
+import { x25519Mlkem768Decapsulate } from "../src/utils/wasmCrypto.js";
 
 const textEncoder = new TextEncoder();
 
@@ -638,9 +638,8 @@ test("marketplace field stream messages require provider signatures over unsigne
 });
 
 test("marketplace content protection encrypts once and wraps one generated content key per recipient", async () => {
-  const alphaKeyPair = await generateX25519Keypair();
-  const betaKeyPair = await generateX25519Keypair();
-  const providerKeyPair = await generateX25519Keypair();
+  const alphaKeyPair = await generateX25519Mlkem768Keypair();
+  const betaKeyPair = await generateX25519Mlkem768Keypair();
   const recipients = [
     {
       recipientPeerId: "peer-alpha",
@@ -663,7 +662,6 @@ test("marketplace content protection encrypts once and wraps one generated conte
     plaintext: textEncoder.encode("single immutable artifact bytes"),
     contentNonce: new Uint8Array(12).fill(32),
     wrapNonce: new Uint8Array(12).fill(33),
-    providerWrapKeyPair: providerKeyPair,
     artifact: {
       listingId: "celestrak-full-catalog",
       moduleId: "com.space-data-network.protected-catalog",
@@ -707,21 +705,25 @@ test("marketplace content protection encrypts once and wraps one generated conte
   assert.equal(unwrappedKeys[0].length, 32);
   assert.deepEqual(unwrappedKeys[1], unwrappedKeys[0]);
 
-  // SAW-M3: a wallet-shaped keyAgreement provider resolves the same shared
-  // secret as the raw-scalar path, without recipientPrivateKey ever passing
-  // through decryptMarketplaceContentKeyWrap.
+  assert.equal(result.wrappedKeys[0].algorithm, "X25519-MLKEM768-HKDF-SHA256-AES-256-GCM-KMF");
+  assert.equal(result.wrappedKeys[0].providerEphemeralPublicKey.length, 32);
+  assert.equal(result.wrappedKeys[0].kemCiphertext.length, 1088);
+
+  // SAW-M3: a wallet-shaped keyDecapsulation provider resolves the same
+  // shared secret as the raw-seed path, without recipientPrivateKey ever
+  // passing through decryptMarketplaceContentKeyWrap.
   const seen = [];
-  const keyAgreement = async ({ ephemeralPublicKey, context, keyExchange }) => {
-    seen.push({ context, keyExchange });
-    return x25519SharedSecret(alphaKeyPair.privateKey, ephemeralPublicKey);
+  const keyDecapsulation = async (request) => {
+    seen.push({ context: request.context, keyExchange: request.keyExchange });
+    return x25519Mlkem768Decapsulate(alphaKeyPair.privateKey, request);
   };
   const viaKeyAgreement = await decryptMarketplaceContentKeyWrap({
     wrap: result.wrappedKeys[0],
-    keyAgreement,
+    keyDecapsulation,
   });
   assert.deepEqual(viaKeyAgreement, unwrappedKeys[0]);
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].keyExchange, "X25519");
+  assert.equal(seen[0].keyExchange, "X25519_MLKEM768");
   assert.equal(
     seen[0].context,
     `marketplace-content-key:${result.wrappedKeys[0].providerId}:${result.wrappedKeys[0].contentKeyId}:${result.wrappedKeys[0].recipientKeyId}`,
@@ -731,9 +733,17 @@ test("marketplace content protection encrypts once and wraps one generated conte
     decryptMarketplaceContentKeyWrap({
       wrap: result.wrappedKeys[0],
       recipientPrivateKey: alphaKeyPair.privateKey,
-      keyAgreement,
+      keyDecapsulation,
     }),
-    /accepts either recipientPrivateKey or keyAgreement, not both/,
+    /accepts either recipientPrivateKey or keyDecapsulation, not both/,
+  );
+  // The classical 0.13.x wrap algorithm is refused by name.
+  await assert.rejects(
+    decryptMarketplaceContentKeyWrap({
+      wrap: { ...result.wrappedKeys[0], algorithm: "X25519-HKDF-SHA256-AES-256-GCM-KMF" },
+      recipientPrivateKey: alphaKeyPair.privateKey,
+    }),
+    (error) => error.code === "classical_delivery_refused",
   );
 });
 

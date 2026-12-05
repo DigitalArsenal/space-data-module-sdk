@@ -24,7 +24,7 @@ import {
 } from "../src/bundle/wasm.js";
 import { toLoadableWasmBytes } from "../src/bundle/artifactBytes.js";
 import { extractPublicationRecordCollection } from "../src/transport/records.js";
-import { ed25519PublicKey, ed25519Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
+import { mldsa65PublicKey, mldsa65Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
 import { loadModule } from "../src/host/isomorphicLoader.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,13 +53,13 @@ async function buildBareDigestArtifact(seedHex, keyId = null) {
   const wasm = buildTestWasm();
   const seed = hexToBytes(seedHex);
   const canonical = await computeCanonicalModuleHash(wasm);
-  const signatureBytes = await ed25519Sign(canonical.hashBytes, seed);
+  const signatureBytes = await mldsa65Sign(canonical.hashBytes, seed);
   const built = await createSingleFileBundle({
     wasmBytes: wasm,
     signature: {
-      algorithm: "ed25519",
+      algorithm: "ml-dsa-65",
       keyId,
-      publicKeyHex: bytesToHex(await ed25519PublicKey(seed)),
+      publicKeyHex: bytesToHex(await mldsa65PublicKey(seed)),
       signatureHex: bytesToHex(signatureBytes),
       signedHashHex: canonical.hashHex,
       signedHashAlgorithm: PUBLICATION_SIGNED_HASH_ALGORITHM,

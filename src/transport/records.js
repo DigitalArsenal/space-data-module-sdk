@@ -48,20 +48,26 @@ const KEY_EXCHANGE_BY_NAME = Object.freeze({
   X25519: KeyExchange.X25519,
   SECP256K1: KeyExchange.Secp256k1,
   P256: KeyExchange.P256,
+  X25519_MLKEM768: KeyExchange.X25519_MLKEM768,
+  MLKEM768: KeyExchange.MLKEM768,
+  MLKEM1024: KeyExchange.MLKEM1024,
 });
+// ENC 1.0.3 KEM_CIPHERTEXT width per key exchange; absent for the classical
+// exchanges.
+const KEM_CIPHERTEXT_LENGTH_BY_KEY_EXCHANGE = Object.freeze({
+  X25519_MLKEM768: 1088,
+  MLKEM768: 1088,
+  MLKEM1024: 1568,
+});
+const ENC_AUTH_TAG_LENGTH = 16;
 const KEY_EXCHANGE_NAME_BY_VALUE = Object.freeze(
   Object.fromEntries(
     Object.entries(KEY_EXCHANGE_BY_NAME).map(([name, value]) => [value, name]),
   ),
 );
-// AES_256_GCM is not yet published in the spacedatastandards.org generated
-// SymmetricAlgo enum (which only defines AES_256_CTR = 0). The SYMMETRIC field
-// is a plain byte on the wire, so value 1 is encoded directly until the schema
-// publishes the enum member.
-const SYMMETRIC_ALGO_AES_256_GCM = 1;
 const SYMMETRIC_ALGO_BY_NAME = Object.freeze({
   AES_256_CTR: SymmetricAlgo.AES_256_CTR,
-  AES_256_GCM: SYMMETRIC_ALGO_AES_256_GCM,
+  AES_256_GCM: SymmetricAlgo.AES_256_GCM,
 });
 const SYMMETRIC_ALGO_NAME_BY_VALUE = Object.freeze(
   Object.fromEntries(
@@ -70,6 +76,8 @@ const SYMMETRIC_ALGO_NAME_BY_VALUE = Object.freeze(
 );
 const KDF_BY_NAME = Object.freeze({
   HKDF_SHA256: KDF.HKDF_SHA256,
+  HKDF_SHA384: KDF.HKDF_SHA384,
+  SHAKE256: KDF.SHAKE256,
 });
 const KDF_NAME_BY_VALUE = Object.freeze(
   Object.fromEntries(
@@ -305,7 +313,6 @@ function assertUnionTableField(buffer, tableMeta, vtableFieldOffset, label) {
 function validateEncTable(table, buffer, label) {
   const tableMeta = assertFlatbufferTable(buffer, table.bb_pos, label);
   assertOptionalByteVectorField(buffer, tableMeta, 12, `${label} ephemeral public key`, {
-    minLength: 1,
     maxLength: 65,
   });
   assertOptionalByteVectorField(buffer, tableMeta, 14, `${label} nonce start`, {
@@ -320,6 +327,12 @@ function validateEncTable(table, buffer, label) {
     maxLength: 32,
   });
   assertOptionalStringField(buffer, tableMeta, 22, `${label} root type`);
+  assertOptionalByteVectorField(buffer, tableMeta, 26, `${label} KEM ciphertext`, {
+    maxLength: 1568,
+  });
+  assertOptionalByteVectorField(buffer, tableMeta, 28, `${label} auth tag`, {
+    maxLength: ENC_AUTH_TAG_LENGTH,
+  });
   const timestamp = table.TIMESTAMP();
   const record = {
     version: Number(table.VERSION()),
@@ -340,21 +353,47 @@ function validateEncTable(table, buffer, label) {
     rootType: normalizeStringField(table.ROOT_TYPE()),
     timestamp:
       timestamp === undefined || timestamp === null ? 0 : Number(timestamp),
+    kemCiphertext: normalizeByteField(table.kemCiphertextArray()),
+    authTag: normalizeByteField(table.authTagArray()),
   };
-  if (!record.ephemeralPublicKey?.length) {
+  const pureKem =
+    record.keyExchange === "MLKEM768" || record.keyExchange === "MLKEM1024";
+  if (!pureKem && !record.ephemeralPublicKey?.length) {
     throw new Error(`${label} is missing the ephemeral public key.`);
+  }
+  if (pureKem && record.ephemeralPublicKey?.length) {
+    throw new Error(`${label} ${record.keyExchange} ephemeral public key must be empty.`);
+  }
+  const kemCiphertextLength =
+    KEM_CIPHERTEXT_LENGTH_BY_KEY_EXCHANGE[record.keyExchange];
+  if (kemCiphertextLength !== undefined) {
+    if (record.kemCiphertext?.length !== kemCiphertextLength) {
+      throw new Error(
+        `${label} ${record.keyExchange} KEM ciphertext must be ${kemCiphertextLength} bytes.`,
+      );
+    }
+  } else if (record.kemCiphertext) {
+    throw new Error(
+      `${label} ${record.keyExchange} carries a KEM ciphertext; only the ML-KEM exchanges do.`,
+    );
+  }
+  if (record.authTag && record.authTag.length !== ENC_AUTH_TAG_LENGTH) {
+    throw new Error(`${label} auth tag must be ${ENC_AUTH_TAG_LENGTH} bytes.`);
   }
   if (!record.nonceStart || record.nonceStart.length !== 12) {
     throw new Error(`${label} nonce start must be 12 bytes.`);
   }
   if (
-    record.keyExchange === "X25519" &&
+    (record.keyExchange === "X25519" ||
+      record.keyExchange === "X25519_MLKEM768") &&
     record.ephemeralPublicKey.length !== 32
   ) {
     throw new Error(`${label} X25519 ephemeral public key must be 32 bytes.`);
   }
   if (
+    !pureKem &&
     record.keyExchange !== "X25519" &&
+    record.keyExchange !== "X25519_MLKEM768" &&
     (record.ephemeralPublicKey.length < 32 || record.ephemeralPublicKey.length > 65)
   ) {
     throw new Error(`${label} ephemeral public key length is invalid.`);
@@ -437,12 +476,15 @@ function normalizeKeyExchange(value) {
   if (typeof value === "number") {
     return value;
   }
-  return KEY_EXCHANGE_BY_NAME[
-    String(value ?? "X25519")
-      .trim()
-      .replace(/[^A-Za-z0-9]+/g, "_")
-      .toUpperCase()
-  ] ?? KeyExchange.X25519;
+  const normalized = String(value ?? "X25519_MLKEM768")
+    .trim()
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toUpperCase();
+  const resolved = KEY_EXCHANGE_BY_NAME[normalized];
+  if (resolved === undefined) {
+    throw new Error(`Unsupported ENC key exchange "${value}".`);
+  }
+  return resolved;
 }
 
 function normalizeSymmetricAlgorithm(value) {
@@ -464,15 +506,30 @@ function normalizeKdf(value) {
   if (typeof value === "number") {
     return value;
   }
-  return KDF_BY_NAME[
-    String(value ?? "HKDF_SHA256")
-      .trim()
-      .replace(/[^A-Za-z0-9]+/g, "_")
-      .toUpperCase()
-  ] ?? KDF.HKDF_SHA256;
+  const normalized = String(value ?? "HKDF_SHA256")
+    .trim()
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toUpperCase();
+  const resolved = KDF_BY_NAME[normalized];
+  if (resolved === undefined) {
+    throw new Error(`Unsupported ENC key derivation "${value}".`);
+  }
+  return resolved;
 }
 
 function encTableFromObject(record = {}) {
+  const recipientKeyId = normalizeByteField(record.recipientKeyId);
+  if (recipientKeyId && recipientKeyId.length > 32) {
+    throw new RangeError(
+      `ENC recipientKeyId must be at most 32 bytes (got ${recipientKeyId.length}); pass a key hash/fingerprint such as SHA-256(publicKey).`,
+    );
+  }
+  const schemaHash = normalizeByteField(record.schemaHash);
+  if (schemaHash && schemaHash.length > 32) {
+    throw new RangeError(
+      `ENC schemaHash must be at most 32 bytes (got ${schemaHash.length}).`,
+    );
+  }
   return new ENCT(
     Number(record.version ?? 1),
     normalizeKeyExchange(record.keyExchange),
@@ -480,11 +537,13 @@ function encTableFromObject(record = {}) {
     normalizeKdf(record.keyDerivation),
     Array.from(toUint8Array(record.ephemeralPublicKey)),
     Array.from(toUint8Array(record.nonceStart)),
-    Array.from(normalizeByteField(record.recipientKeyId) ?? []),
+    Array.from(recipientKeyId ?? []),
     normalizeStringField(record.context),
-    Array.from(normalizeByteField(record.schemaHash) ?? []),
+    Array.from(schemaHash ?? []),
     normalizeStringField(record.rootType),
     BigInt(record.timestamp ?? 0),
+    Array.from(normalizeByteField(record.kemCiphertext) ?? []),
+    Array.from(normalizeByteField(record.authTag) ?? []),
   );
 }
 
@@ -857,7 +916,7 @@ export function createEncryptedEnvelopePayload(options = {}) {
   const envelope = {
     version: Number(options.version ?? 2),
     scheme:
-      normalizeStringField(options.scheme) ?? "x25519-hkdf-aes-256-gcm-rec",
+      normalizeStringField(options.scheme) ?? PROTECTED_DELIVERY_SCHEME,
     context: normalizeStringField(options.context ?? enc?.context) ?? "",
     protectedBlobBase64: bytesToBase64(protectedBlob),
     recordCollectionBase64: parsed
@@ -867,6 +926,9 @@ export function createEncryptedEnvelopePayload(options = {}) {
   };
   if (enc?.ephemeralPublicKey) {
     envelope.senderPublicKeyBase64 = bytesToBase64(enc.ephemeralPublicKey);
+  }
+  if (enc?.kemCiphertext) {
+    envelope.kemCiphertextBase64 = bytesToBase64(enc.kemCiphertext);
   }
   if (enc?.nonceStart) {
     envelope.nonceStartBase64 = bytesToBase64(enc.nonceStart);
@@ -889,6 +951,18 @@ export function decodeProtectedBlobBase64(base64) {
 }
 
 export { TRAILER_MAGIC_TEXT, TRAILER_FOOTER_LENGTH };
+
+/**
+ * The one protected-module delivery scheme: hybrid X25519 + ML-KEM-768
+ * (X-Wing, Go 1.26 crypto/hpke.MLKEM768X25519()), HKDF-SHA256, AES-256-GCM,
+ * carried in an SDS $ENC 1.0.3 record inside the $REC trailer. The classical
+ * X25519-only scheme ("x25519-hkdf-aes-256-gcm-rec") is refused.
+ */
+export const PROTECTED_DELIVERY_SCHEME = "x25519-mlkem768-hkdf-aes-256-gcm-rec";
+export const REMOVED_PROTECTED_DELIVERY_SCHEMES = Object.freeze([
+  "x25519-hkdf-aes-256-gcm-rec",
+  "x25519-hkdf-aes-256-gcm",
+]);
 
 /* ------------------------------------------------------------------------ *
  * $BPF — Build Profile (SDS ordinal 227, published in

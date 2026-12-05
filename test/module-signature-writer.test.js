@@ -39,9 +39,9 @@ import {
 import {
   decryptProtectedBytes,
   encryptBytesForRecipient,
-  generateX25519Keypair,
+  generateX25519Mlkem768Keypair,
 } from "../src/transport/pki.js";
-import { ed25519PublicKey, ed25519Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
+import { mldsa65PublicKey, mldsa65Sign, sha256Bytes } from "../src/utils/wasmCrypto.js";
 import { statement as buildSignatureStatement } from "../src/bundle/sigdomain.js";
 import { toLoadableWasmBytes } from "../src/bundle/artifactBytes.js";
 import { readBoundManifestBytes, readSignedCodeManifest } from "../src/bundle/codeManifest.js";
@@ -145,12 +145,12 @@ async function nodeStyleSignedFile(raw, seedHex) {
   const seed = Uint8Array.from(Buffer.from(seedHex, "hex"));
   const contentHash = await sha256Bytes(raw);
   const signatureHex = bytesToHex(
-    await ed25519Sign(buildSignatureStatement(DOMAIN_MODULE_PUBLICATION_V1, contentHash), seed),
+    await mldsa65Sign(buildSignatureStatement(DOMAIN_MODULE_PUBLICATION_V1, contentHash), seed),
   );
   const entryText = JSON.stringify({
-    algorithm: "ed25519",
+    algorithm: "ml-dsa-65",
     keyId: "",
-    publicKeyHex: bytesToHex(await ed25519PublicKey(seed)),
+    publicKeyHex: bytesToHex(await mldsa65PublicKey(seed)),
     signatureHex,
     signedHashHex: bytesToHex(contentHash),
     signedHashAlgorithm: "sha256-canonical-module-hash",
@@ -196,7 +196,7 @@ test("signing a node-style file again keeps the bytes before its trailer, and it
 });
 
 async function encryptedEnvelope(plaintext, { withBundle = false } = {}) {
-  const recipient = await generateX25519Keypair();
+  const recipient = await generateX25519Mlkem768Keypair();
   const envelope = await encryptBytesForRecipient({
     plaintext,
     recipientPublicKey: recipient.publicKey,

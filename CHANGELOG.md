@@ -1,6 +1,54 @@
 # Changelog
 
-## Next release
+## 0.14.0
+
+### Post-quantum module signing and delivery (stack #1628); no classical fallback
+
+Breaking for every signed or encrypted artifact: what 0.13.x signed or encrypted is refused, by name, and must
+be signed or encrypted again.
+
+- **Module signatures are pure ML-DSA-65** (FIPS 204, empty context, deterministic; 1952-byte public key,
+  3309-byte signature) through hd-wallet-wasm 2.3.0 (`wallet.pqc`). `signModuleArtifact` signs the same
+  `SDN-MODULE-PUBLICATION-V1 || 0x00 || sha256(portable)` statement with a 32-byte ML-DSA-65 seed and writes
+  entry `algorithm` `ml-dsa-65`. `verifyModuleArtifact` dispatches on the entry's algorithm: `ml-dsa-65`,
+  `ml-dsa-87` (2592 / 4627 B) and `slh-dsa-sha2-256s` (64 / 29792 B). An `ed25519` entry, a request to sign
+  with `ed25519`, and a 64-character (32-byte Ed25519) trusted key are refused with
+  `classical_signature_refused`. Trusted keys are 3904 (ML-DSA-65), 5184 (ML-DSA-87) or 128 (SLH-DSA)
+  hex characters; anything else is `invalid_trusted_key`.
+- **Update manifests and update signals**: `signUpdateStatement` / `verifyUpdateStatement` sign and verify
+  `SDN-UPDATE-MANIFEST-V1` and `SDN-UPDATE-SIGNAL-V1` statements with ML-DSA-65; neither crosses into the other
+  or into a module signature.
+- **PLG `SIGNATURE_ALGORITHM`** (PLG 1.0.19): a signed manifest is encoded with `SIGNATURE_ALGORITHM`
+  `ml-dsa-65` unless it names another; `decodePluginManifest` returns `signatureAlgorithm`.
+- **Test key**: `test/support/dev-module-signing-keypair.json` is now `sdm-dev-test-pqc-2026`, ML-DSA-65, seed
+  `sha256("sdm-dev-test-pqc-2026")` (public test material; no PEM). `SDK_TEST_SIGNER_PUBLIC_KEY_HEX` is its
+  1952-byte key; `SDK_TEST_SIGNER_KEY_ID` is new.
+- **Protected delivery is hybrid only**: `x25519-mlkem768-hkdf-aes-256-gcm-rec`. X25519 + ML-KEM-768 combined
+  as X-Wing (byte-for-byte Go 1.26 `crypto/hpke.MLKEM768X25519()`), HKDF-SHA256, AES-256-GCM, in an SDS `$ENC`
+  1.0.3 record: `KEY_EXCHANGE` `X25519_MLKEM768`, `EPHEMERAL_PUBLIC_KEY` (32 B), `KEM_CIPHERTEXT` (1088 B),
+  `AUTH_TAG` (16 B); the payload is the ciphertext alone and the record without its tag is the GCM AAD.
+  Recipient keys are 1216 bytes (X25519 || ML-KEM-768), private keys 96-byte seeds
+  (`generateX25519Mlkem768Keypair`, `createRecipientKeypairHex`). A 32-byte X25519 recipient key, a classical
+  `X25519` `$ENC` record, the `x25519-hkdf-aes-256-gcm[-rec]` envelope schemes and the salt-based legacy envelope
+  are refused with `classical_delivery_refused`. `keyAgreement` providers become `keyDecapsulation` providers
+  (`{ keyExchange, x25519EphemeralPublicKey, kemCiphertext, context }` -> 32-byte shared secret);
+  `senderKeyPair` / `providerWrapKeyPair` are removed (`encapsulationSeed` for known-answer tests).
+- **Marketplace key wraps** use `X25519-MLKEM768-HKDF-SHA256-AES-256-GCM-KMF` (wraps carry `kemCiphertext`);
+  the classical wrap algorithm is refused.
+- **`$KMF` 1.82.3 public keys**: `encodePublicKeyMaterial` / `decodePublicKeyMaterial` for
+  `HybridX25519MlKem768Public` (recipient) and `MlDsa65Public` (signer); an `X25519Public` key is refused.
+- **Hosts**: `keyslot.sign` takes `algorithm: "ml-dsa-65"` (32-byte seed slot) and `keyslot.unwrap` takes
+  `algorithm: "x25519-ml-kem-768"` (96-byte seed slot, plus `kemCiphertext`), the same bytes in `NodeHost` and
+  `BrowserHost`, under the existing `wallet_sign` capability. No new capability kind.
+- **Base64 in the browser**: `bytesToBase64` / `base64ToBytes` no longer use Node's `Buffer`, which a browser
+  does not have; `BrowserHost` `keyslot.*` threw in a real browser before.
+- The `$ENC` codec drops the unpublished `AES_256_GCM = 1` workaround and uses SDS 1.318.0's
+  `SymmetricAlgo.AES_256_GCM`, `KeyExchange.X25519_MLKEM768`, `KDF.HKDF_SHA384`; an unknown key exchange or KDF
+  name is refused instead of silently becoming X25519 / HKDF-SHA256.
+- The shared statement-domain vectors are regenerated with ML-DSA-65 over the same preimages
+  (`test/support/statement-domain-vectors-pqc.mjs`) and gain `classical-ed25519-signature-is-refused`; the
+  node's copies must be replaced byte-identically when the node verifies ML-DSA-65.
+- Dependencies: spacedatastandards.org 1.318.0, flatc-wasm 26.2.0, hd-wallet-wasm 2.3.0.
 
 ### Provider access: a spacing is resolved to a level on a stated body
 

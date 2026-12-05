@@ -1,5 +1,5 @@
 /**
- * DOMAIN SEPARATION for detached Ed25519 signatures over content the signer did
+ * DOMAIN SEPARATION for detached signatures (pure ML-DSA-65) over content the signer did
  * not author. This is the JavaScript mirror of the node's Go package
  * `sdn-server/internal/sigdomain` (and its maintained kubo twin
  * `kubo/sdn/sigdomain`). All three must agree byte-for-byte: the module SDK is
@@ -157,7 +157,7 @@ export function describe(domain) {
 }
 
 /**
- * Build the exact byte string an Ed25519 signature over `contentHash` must
+ * Build the exact byte string a signature (ML-DSA-65) over `contentHash` must
  * cover for `domain`:
  *
  *     domain || 0x00 || contentHash

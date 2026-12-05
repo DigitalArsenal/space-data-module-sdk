@@ -26,6 +26,8 @@ import {
   ed25519PublicKey,
   ed25519Sign,
   ed25519Verify,
+  mldsa65Sign,
+  x25519Mlkem768Decapsulate,
   hkdfBytes,
   secp256k1PublicKey,
   secp256k1SignDigest,
@@ -2481,7 +2483,6 @@ export class NodeHost {
             plaintext: toUint8Array(options.plaintext),
             recipientPublicKey: toUint8Array(options.recipientPublicKey),
             context: options.context,
-            senderKeyPair: options.senderKeyPair,
           }),
       ),
     decryptFromEnvelope: async (options = {}) =>
@@ -2623,8 +2624,10 @@ export class NodeHost {
 
   // keyslot.sign performs a host-side signature over a guest-supplied
   // payload using the named slot's private key. Request:
-  //   {slotId, payload: base64, algorithm?: "ed25519" | "secp256k1"}
-  // algorithm defaults to "ed25519". Response:
+  //   {slotId, payload: base64, algorithm?: "ed25519" | "secp256k1" | "ml-dsa-65"}
+  // algorithm defaults to "ed25519". "ml-dsa-65" signs with pure ML-DSA-65
+  // (FIPS 204, deterministic, empty context) from a 32-byte seed slot; the
+  // response signature is the raw 3309-byte signature. Response:
   //   {signature: base64, algorithm}
   // The slot's key material never appears in the response. Mirrors
   // handleKeyslotSign() in keyslot.go.
@@ -2643,6 +2646,14 @@ export class NodeHost {
       }
       const signature = await ed25519Sign(payload, keyMaterial);
       return { signature: bytesToBase64(signature), algorithm: "ed25519" };
+    }
+
+    if (algorithm === "ml-dsa-65") {
+      if (keyMaterial.length !== 32) {
+        throw new Error(`keyslot "${slotId}" is not a 32-byte ml-dsa-65 seed`);
+      }
+      const signature = await mldsa65Sign(payload, keyMaterial);
+      return { signature: bytesToBase64(signature), algorithm: "ml-dsa-65" };
     }
 
     if (algorithm === "secp256k1") {
@@ -2672,9 +2683,34 @@ export class NodeHost {
   // Response: {plaintext: base64}. Mirrors handleKeyslotUnwrap() in
   // keyslot.go, including the wire format where `ciphertext` is
   // (ciphertext || 16-byte GCM tag), per Go's crypto/cipher.GCM convention.
+  //
+  // algorithm "x25519-ml-kem-768" unwraps a payload sealed to the slot's
+  // hybrid X25519+ML-KEM-768 public key instead: the slot holds the 96-byte
+  // hybrid seed, the request adds kemCiphertext (base64, 1088 B), and the
+  // shared secret is the X-Wing decapsulation (Go 1.26
+  // crypto/hpke.MLKEM768X25519()); HKDF info and GCM layout are unchanged.
   async #keyslotUnwrap(params = {}) {
     const slotId = assertNonEmptyString(params.slotId, "slotId");
     const keyMaterial = await this.#resolveKeySlotMaterial(slotId);
+    const unwrapAlgorithm = String(params.algorithm ?? "").trim() || "x25519";
+    if (unwrapAlgorithm === "x25519-ml-kem-768") {
+      const { nonce, ciphertext, tag, ephemeralPublicKey } = splitKeyslotUnwrapParams(params);
+      const sharedSecret = await x25519Mlkem768Decapsulate(keyMaterial, {
+        x25519EphemeralPublicKey: ephemeralPublicKey,
+        kemCiphertext: base64ToBytes(String(params.kemCiphertext ?? "")),
+      });
+      const aesKey = await hkdfBytes(
+        sharedSecret,
+        new Uint8Array(),
+        textEncoder.encode(KEYSLOT_UNWRAP_HKDF_INFO),
+        32,
+      );
+      const plaintext = await aesGcmDecrypt(aesKey, ciphertext, tag, nonce);
+      return { plaintext: bytesToBase64(plaintext) };
+    }
+    if (unwrapAlgorithm !== "x25519") {
+      throw new Error(`unsupported keyslot.unwrap algorithm: ${unwrapAlgorithm}`);
+    }
     if (keyMaterial.length !== 32) {
       throw new Error(
         `keyslot "${slotId}" is not a 32-byte x25519 private key`,
@@ -2713,6 +2749,27 @@ export class NodeHost {
     const plaintext = await aesGcmDecrypt(aesKey, ciphertext, tag, nonce);
     return { plaintext: bytesToBase64(plaintext) };
   }
+}
+
+// The keyslot.unwrap wire fields shared by both unwrap algorithms:
+// ephemeralPublicKey, nonce and ciphertext (ciphertext || 16-byte GCM tag).
+function splitKeyslotUnwrapParams(params) {
+  const ephemeralPublicKey = base64ToBytes(String(params.ephemeralPublicKey ?? ""));
+  const nonce = base64ToBytes(String(params.nonce ?? ""));
+  const wireCiphertext = base64ToBytes(String(params.ciphertext ?? ""));
+  if (ephemeralPublicKey.length === 0 || wireCiphertext.length === 0) {
+    throw new Error("keyslot.unwrap requires ephemeralPublicKey and ciphertext");
+  }
+  if (wireCiphertext.length < 16) {
+    throw new Error("keyslot.unwrap ciphertext is too short to contain a GCM tag");
+  }
+  const tagStart = wireCiphertext.length - 16;
+  return {
+    ephemeralPublicKey,
+    nonce,
+    ciphertext: wireCiphertext.subarray(0, tagStart),
+    tag: wireCiphertext.subarray(tagStart),
+  };
 }
 
 export function createNodeHost(options = {}) {

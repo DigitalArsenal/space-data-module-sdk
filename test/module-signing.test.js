@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -66,9 +67,17 @@ function buildCompiledStyleManifest() {
 
 test("dev keypair fixture exists and is well-formed", async () => {
   const keypair = await loadDevKeypair();
-  assert.equal(keypair.algorithm, "ed25519");
+  assert.equal(keypair.algorithm, "ml-dsa-65");
+  assert.equal(keypair.keyId, "sdm-dev-test-pqc-2026");
   assert.match(keypair.privateKeySeedHex, /^[0-9a-f]{64}$/);
-  assert.match(keypair.publicKeyHex, /^[0-9a-f]{64}$/);
+  // A 1952-byte ML-DSA-65 verification key.
+  assert.match(keypair.publicKeyHex, /^[0-9a-f]{3904}$/);
+  // The seed is public and derived, not random: sha256("sdm-dev-test-pqc-2026").
+  assert.equal(
+    keypair.privateKeySeedHex,
+    createHash("sha256").update("sdm-dev-test-pqc-2026").digest("hex"),
+  );
+  assert.doesNotMatch(JSON.stringify(keypair), /BEGIN [A-Z ]*PRIVATE KEY/);
   assert.ok(
     /development|test/i.test(keypair.comment ?? ""),
     "fixture must be clearly marked as development/test only",
@@ -100,7 +109,7 @@ test("verification rejects an untrusted signer", async () => {
   });
   await assert.rejects(
     verifyModuleArtifact(signed.wasmBytes, {
-      trustedPublicKeys: ["ab".repeat(32)],
+      trustedPublicKeys: ["ab".repeat(1952)],
       requireSignature: true,
     }),
     (error) =>
@@ -151,7 +160,7 @@ test("unsigned artifact: requireSignature throws, otherwise reports unsigned", a
   const wasm = buildTestWasm();
   await assert.rejects(
     verifyModuleArtifact(wasm, {
-      trustedPublicKeys: ["ab".repeat(32)],
+      trustedPublicKeys: ["ab".repeat(1952)],
       requireSignature: true,
     }),
     (error) =>
@@ -159,7 +168,7 @@ test("unsigned artifact: requireSignature throws, otherwise reports unsigned", a
       error.code === "missing_signature",
   );
   const lenient = await verifyModuleArtifact(wasm, {
-    trustedPublicKeys: ["ab".repeat(32)],
+    trustedPublicKeys: ["ab".repeat(1952)],
   });
   assert.deepEqual(lenient, {
     verified: false,
@@ -262,7 +271,7 @@ test("loadModule rejects unsigned artifacts before instantiation when policy req
     loadModule({
       wasmSource: wasmPath,
       verifySignature: {
-        trustedPublicKeys: ["ab".repeat(32)],
+        trustedPublicKeys: ["ab".repeat(1952)],
         requireSignature: true,
       },
     }),
@@ -308,27 +317,27 @@ test("resolveModuleSignaturePolicy resolves explicit, env, and global sources", 
   assert.equal(resolveModuleSignaturePolicy({}), null);
   assert.equal(resolveModuleSignaturePolicy({ verifySignature: false }), null);
   const explicit = resolveModuleSignaturePolicy({
-    verifySignature: { trustedPublicKeys: ["AB".repeat(32)], requireSignature: true },
+    verifySignature: { trustedPublicKeys: ["AB".repeat(1952)], requireSignature: true },
   });
-  assert.deepEqual(explicit.trustedPublicKeys, ["ab".repeat(32)]);
+  assert.deepEqual(explicit.trustedPublicKeys, ["ab".repeat(1952)]);
   assert.equal(explicit.requireSignature, true);
 
-  process.env.SDM_TRUSTED_MODULE_SIGNERS = "cd".repeat(32);
+  process.env.SDM_TRUSTED_MODULE_SIGNERS = "cd".repeat(1952);
   process.env.SDM_REQUIRE_MODULE_SIGNATURE = "1";
   try {
     const fromEnv = resolveModuleSignaturePolicy({});
-    assert.deepEqual(fromEnv.trustedPublicKeys, ["cd".repeat(32)]);
+    assert.deepEqual(fromEnv.trustedPublicKeys, ["cd".repeat(1952)]);
     assert.equal(fromEnv.requireSignature, true);
   } finally {
     delete process.env.SDM_TRUSTED_MODULE_SIGNERS;
     delete process.env.SDM_REQUIRE_MODULE_SIGNATURE;
   }
 
-  globalThis.__SDM_TRUSTED_MODULE_SIGNERS__ = ["ef".repeat(32)];
+  globalThis.__SDM_TRUSTED_MODULE_SIGNERS__ = ["ef".repeat(1952)];
   globalThis.__SDM_REQUIRE_MODULE_SIGNATURE__ = true;
   try {
     const fromGlobal = resolveModuleSignaturePolicy({});
-    assert.deepEqual(fromGlobal.trustedPublicKeys, ["ef".repeat(32)]);
+    assert.deepEqual(fromGlobal.trustedPublicKeys, ["ef".repeat(1952)]);
     assert.equal(fromGlobal.requireSignature, true);
   } finally {
     delete globalThis.__SDM_TRUSTED_MODULE_SIGNERS__;

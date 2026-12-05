@@ -265,7 +265,7 @@ function printUsage() {
   space-data-module flow check ./flows/my.flow.json --deps ./modules-root
   space-data-module flow compile ./flows/my.flow.json --deps ./modules-root [--out ./flows/my/dist] [--allow-test-signer]
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --json
-  space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --recipient-public-key <hex> --out ./dist/module.wasm.enc
+  space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --recipient-public-key <1216-byte X25519+ML-KEM-768 hex> --out ./dist/module.wasm.enc
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --single-file-bundle --out ./dist/module.bundle.wasm
   space-data-module sign --wasm ./dist/module.wasm --key ./test/support/dev-module-signing-keypair.json [--out ./dist/module.signed.wasm]
   space-data-module verify --wasm ./dist/module.wasm --trusted <pubKeyHex[,pubKeyHex...]> [--require-signature]
@@ -766,6 +766,7 @@ async function runSign(argv) {
   const wasmBytes = new Uint8Array(await readFile(options.wasmPath));
   const result = await signModuleArtifact(wasmBytes, {
     privateKeySeedHex: keypair.privateKeySeedHex,
+    ...(keypair.algorithm ? { algorithm: keypair.algorithm } : {}),
     keyId: keypair.keyId ?? null,
     ...(options.signatureScope ? { signatureScope: options.signatureScope } : {}),
   });
