@@ -1,6 +1,6 @@
 {
   "name": "space-data-module-sdk",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "license": "Apache-2.0",
   "description": "Module SDK for building, validating, signing, and deploying WebAssembly modules on the Space Data Network.",
   "type": "module",
@@ -134,7 +134,7 @@
     "flatsql": "3.12.1",
     "hd-wallet-wasm": "2.3.0",
     "sdn-emception": "1.0.0",
-    "spacedatastandards.org": "1.318.0"
+    "spacedatastandards.org": "1.320.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.0",

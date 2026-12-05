@@ -40,8 +40,8 @@ test("licensing challenge requests encode and decode through SDS LCH", () => {
     moduleVersion: "0.5.22",
     requesterPeerId: "requester-peer-id",
     requesterXpub: "xpub-requester",
-    requesterSigningPublicKey: new Uint8Array(32).fill(6),
-    requesterEphemeralPublicKey: new Uint8Array(32).fill(8),
+    requesterSigningPublicKey: new Uint8Array(1952).fill(6),
+    requesterEphemeralPublicKey: new Uint8Array(1216).fill(8),
     requesterDomain: "app.example.com",
     requestedTimeoutMs: 300_000,
     requestedAtMs: 1_700_000_000_000,
@@ -65,8 +65,8 @@ test("licensing challenge requests encode and decode through SDS LCH", () => {
   assert.equal(decoded.requestedTimeoutMs, 300_000);
   assert.equal(decoded.requestedAtMs, 1_700_000_000_000);
   assert.equal(decoded.providerPeerId, "provider-peer-id");
-  assert.deepEqual(decoded.requesterSigningPublicKey, new Uint8Array(32).fill(6));
-  assert.deepEqual(decoded.requesterEphemeralPublicKey, new Uint8Array(32).fill(8));
+  assert.deepEqual(decoded.requesterSigningPublicKey, new Uint8Array(1952).fill(6));
+  assert.deepEqual(decoded.requesterEphemeralPublicKey, new Uint8Array(1216).fill(8));
 });
 
 test("licensing challenge responses decode challenge nonce and provider details", () => {
@@ -100,12 +100,12 @@ test("licensing proofs encode and decode through SDS LPF", () => {
     requesterXpub: "xpub-requester",
     requesterDomain: "app.example.com",
     requestedTimeoutMs: 300_000,
-    requesterEphemeralPublicKey: new Uint8Array(32).fill(8),
+    requesterEphemeralPublicKey: new Uint8Array(1216).fill(8),
     challengeNonce: new Uint8Array([1, 2, 3, 4]),
     challengeExpiresAtMs: 1_700_000_900_000,
     providerPeerId: "provider-peer-id",
-    signature: new Uint8Array([0xaa, 0xbb, 0xcc]),
-    requesterSigningPublicKey: new Uint8Array(32).fill(6),
+    signature: new Uint8Array(3309).fill(0xaa),
+    requesterSigningPublicKey: new Uint8Array(1952).fill(6),
     timestampMs: 1_700_000_123_456,
   });
 
@@ -124,10 +124,10 @@ test("licensing proofs encode and decode through SDS LPF", () => {
   assert.equal(decoded.challengeExpiresAtMs, 1_700_000_900_000);
   assert.equal(decoded.providerPeerId, "provider-peer-id");
   assert.equal(decoded.timestampMs, 1_700_000_123_456);
-  assert.deepEqual(decoded.requesterEphemeralPublicKey, new Uint8Array(32).fill(8));
+  assert.deepEqual(decoded.requesterEphemeralPublicKey, new Uint8Array(1216).fill(8));
   assert.deepEqual(decoded.challengeNonce, new Uint8Array([1, 2, 3, 4]));
-  assert.deepEqual(decoded.signature, new Uint8Array([0xaa, 0xbb, 0xcc]));
-  assert.deepEqual(decoded.requesterSigningPublicKey, new Uint8Array(32).fill(6));
+  assert.deepEqual(decoded.signature, new Uint8Array(3309).fill(0xaa));
+  assert.deepEqual(decoded.requesterSigningPublicKey, new Uint8Array(1952).fill(6));
 });
 
 test("granted licensing grants decode, validate, and expose PLG plus wrapped key payloads", () => {
@@ -152,7 +152,6 @@ test("granted licensing grants decode, validate, and expose PLG plus wrapped key
     moduleVersion: "0.5.22",
     expectedDomain: "app.example.com",
     requestedTimeoutMs: 300_000,
-    grantVerifierPublicKeyLength: 32,
   });
   const descriptor = extractGrantModuleDescriptor(validated);
   const wrappedContentKey = extractWrappedContentKey(validated);
@@ -173,7 +172,7 @@ test("granted licensing grants decode, validate, and expose PLG plus wrapped key
   assert.deepEqual(descriptor.contentHash, new Uint8Array(32).fill(7));
   assert.deepEqual(descriptor.allowedXpubs, ["xpub6FixtureAllowList"]);
   assert.equal(descriptor.encrypted, true);
-  assert.equal(wrappedContentKey.wrappingAlgorithm, "x25519-hkdf-sha256-aes-256-ctr-rec");
+  assert.equal(wrappedContentKey.wrappingAlgorithm, "x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec");
   assert.equal(wrappedContentKey.contentKeyId, "com.space-data-network.fastest-path:0.5.22");
   assert.equal(wrappedContentKey.recipientKeyId, "7265717565737465722d656e6372797074696f6e2d6b6579");
   assert.equal(wrappedContentKey.keyMaterialRootType, "$KMF");
@@ -227,8 +226,73 @@ test("grant validation defaults enforce domain and verifier-key invariants", () 
     () => validateLicensingGrant(shortVerifierKey),
     (error) =>
       error instanceof LicensingProtocolError &&
-      error.code === "invalid_grant" &&
-      /grant verifier public key must be 32 bytes/i.test(error.message),
+      error.code === "invalid_signing_public_key" &&
+      /GRANT_VERIFIER_PUBKEY must be 1952 bytes/i.test(error.message),
+  );
+});
+
+test("licensing records refuse classical keys, signatures and wrapped content keys by name (stack#1652)", () => {
+  const request = {
+    reqId: "req-classical",
+    moduleId: "com.space-data-network.fastest-path",
+    requesterPeerId: "requester-peer-id",
+    requesterSigningPublicKey: new Uint8Array(1952).fill(6),
+    requesterEphemeralPublicKey: new Uint8Array(1216).fill(8),
+    requesterDomain: "app.example.com",
+    requestedTimeoutMs: 300_000,
+    requestedAtMs: 1_700_000_000_000,
+    providerPeerId: "provider-peer-id",
+  };
+  const refused = (fn, code) =>
+    assert.throws(fn, (error) => error instanceof LicensingProtocolError && error.code === code);
+  refused(
+    () => encodeLicensingChallengeRequest({ ...request, requesterSigningPublicKey: new Uint8Array(32).fill(6) }),
+    "classical_signature_refused",
+  );
+  refused(
+    () => encodeLicensingChallengeRequest({ ...request, requesterEphemeralPublicKey: new Uint8Array(32).fill(8) }),
+    "classical_key_exchange_refused",
+  );
+  const proof = {
+    ...request,
+    challengeNonce: new Uint8Array([1, 2, 3, 4]),
+    challengeExpiresAtMs: 1_700_000_900_000,
+    signature: new Uint8Array(3309).fill(0xaa),
+    timestampMs: 1_700_000_123_456,
+  };
+  assert.equal(decodeLicensingProofMessage(encodeLicensingProof(proof)).signature.length, 3309);
+  refused(() => encodeLicensingProof({ ...proof, signature: new Uint8Array(64).fill(0xaa) }), "classical_signature_refused");
+  refused(
+    () => encodeLicensingProof({ ...proof, requesterSigningPublicKey: new Uint8Array(32).fill(6) }),
+    "classical_signature_refused",
+  );
+  refused(
+    () => encodeLicensingProof({ ...proof, requesterEphemeralPublicKey: new Uint8Array(32).fill(8) }),
+    "classical_key_exchange_refused",
+  );
+
+  const grantOptions = {
+    reqId: "req-classical",
+    moduleId: "com.space-data-network.fastest-path",
+    moduleVersion: "0.5.22",
+    requestedDomain: "app.example.com",
+    grantedDomain: "app.example.com",
+    requestedTimeoutMs: 300_000n,
+    grantedTimeoutMs: 300_000n,
+    expiresAtMs: 1_700_003_600_000n,
+    contentHash: new Uint8Array(32).fill(7),
+  };
+  refused(
+    () => validateLicensingGrant(decodeLicensingGrant(encodeGrantedGrantFixture({ ...grantOptions, providerSignature: new Uint8Array(64).fill(9) }))),
+    "classical_signature_refused",
+  );
+  refused(
+    () => validateLicensingGrant(decodeLicensingGrant(encodeGrantedGrantFixture({ ...grantOptions, grantVerifierPublicKey: new Uint8Array(32).fill(5) }))),
+    "classical_signature_refused",
+  );
+  refused(
+    () => decodeLicensingGrant(encodeGrantedGrantFixture({ ...grantOptions, classicalWrap: true })),
+    "classical_delivery_refused",
   );
 });
 
@@ -304,9 +368,9 @@ function encodeGrantedGrantFixture(options) {
   const wrappedContentKeyPayloadOffset = createWrappedContentKeyPayloadOffset(builder, options);
   const verifierPubkeyOffset = LGR.createGrantVerifierPubkeyVector(
     builder,
-    options.grantVerifierPublicKey ?? new Uint8Array(32).fill(5),
+    options.grantVerifierPublicKey ?? new Uint8Array(1952).fill(5),
   );
-  const providerSignatureOffset = LGR.createProviderSignatureVector(builder, new Uint8Array([9, 9, 9]));
+  const providerSignatureOffset = LGR.createProviderSignatureVector(builder, options.providerSignature ?? new Uint8Array(3309).fill(9));
 
   LGR.startLGR(builder);
   LGR.addMessageType(builder, licensingGrantMessageType.Granted);
@@ -402,12 +466,15 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
     `license-grant:${options.moduleId}:${options.moduleVersion ?? "latest"}`,
   );
   const rootTypeOffset = builder.createString("$KMF");
+  // Hybrid X25519 + ML-KEM-768 wrap (stack#1652): 1088 B KEM ciphertext, 16 B GCM tag.
+  const kemCiphertextOffset = ENC.createKemCiphertextVector(builder, new Uint8Array(1088).fill(0x33));
+  const authTagOffset = ENC.createAuthTagVector(builder, new Uint8Array(16).fill(0x44));
 
   return ENC.createENC(
     builder,
     1,
-    KeyExchange.X25519,
-    SymmetricAlgo.AES_256_CTR,
+    options.classicalWrap ? KeyExchange.X25519 : KeyExchange.X25519_MLKEM768,
+    options.classicalWrap ? SymmetricAlgo.AES_256_CTR : SymmetricAlgo.AES_256_GCM,
     KDF.HKDF_SHA256,
     ephemeralPublicKeyOffset,
     nonceStartOffset,
@@ -416,6 +483,8 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
     0,
     rootTypeOffset,
     options.expiresAtMs,
+    kemCiphertextOffset,
+    authTagOffset,
   );
 }
 

@@ -17,7 +17,44 @@ import {
 } from "spacedatastandards.org/lib/js/LGR/main.js";
 import { LPF, licensingProofMessageType } from "spacedatastandards.org/lib/js/LPF/main.js";
 
-const PROVIDER_SIGNATURE_LENGTH = 64;
+import { decryptBytesWithEncRecord, encryptBytesToEncRecord } from "../transport/pki.js";
+import { mldsa65Sign, mldsa65Verify } from "../utils/wasmCrypto.js";
+
+/**
+ * Licensing records are post-quantum only
+ * (DigitalArsenal/spacedatanetwork-stack#1652, zero backward compatibility):
+ *
+ *   - requester encryption key ($LCH / $LPF REQUESTER_EPHEMERAL_PUBKEY):
+ *     1216 B hybrid X25519 (32) || ML-KEM-768 (1184) public key;
+ *   - requester signing key ($LCH REQUESTER_SIGNING_PUBKEY, $LPF SIGNING_PUBKEY)
+ *     and provider grant verifier key ($LGR GRANT_VERIFIER_PUBKEY): 1952 B
+ *     ML-DSA-65 (FIPS 204) verification key;
+ *   - proof signature ($LPF SIGNATURE, over the provider's $LCH response bytes)
+ *     and provider grant signature ($LGR PROVIDER_SIGNATURE, over the $LGR with
+ *     the signature vector zeroed): 3309 B pure ML-DSA-65, empty context;
+ *   - wrapped content key ($LGR WRAPPED_CONTENT_KEY_HEADER / _PAYLOAD): $ENC
+ *     KEY_EXCHANGE X25519_MLKEM768, KEY_DERIVATION HKDF_SHA256, SYMMETRIC
+ *     AES_256_GCM, 32 B X25519 ephemeral key, 1088 B KEM_CIPHERTEXT, 12 B
+ *     NONCE_START, 16 B AUTH_TAG; AAD = encRecordAad(header) (transport/pki.js).
+ *     The payload is the GCM ciphertext of a $KMF frame carrying the 96 B
+ *     HybridX25519MlKem768Seed content key.
+ *
+ * Classical 32 B Ed25519/X25519 keys, 64 B Ed25519 signatures and X25519 /
+ * AES_256_CTR wrapped keys are refused by name, never accepted.
+ */
+export const LICENSING_SIGNING_PUBLIC_KEY_LENGTH = 1952;
+export const LICENSING_SIGNATURE_LENGTH = 3309;
+export const LICENSING_ENCRYPTION_PUBLIC_KEY_LENGTH = 1216;
+export const LICENSING_CONTENT_KEY_LENGTH = 96;
+export const LICENSING_WRAPPED_CONTENT_KEY_SCHEME =
+  "x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec";
+const PROVIDER_SIGNATURE_LENGTH = LICENSING_SIGNATURE_LENGTH;
+const CLASSICAL_KEY_LENGTH = 32;
+const CLASSICAL_SIGNATURE_LENGTH = 64;
+const X25519_EPHEMERAL_KEY_LENGTH = 32;
+const MLKEM768_CIPHERTEXT_LENGTH = 1088;
+const GCM_NONCE_LENGTH = 12;
+const GCM_TAG_LENGTH = 16;
 
 export class LicensingProtocolError extends Error {
   constructor(code, message) {
@@ -25,6 +62,54 @@ export class LicensingProtocolError extends Error {
     this.name = "LicensingProtocolError";
     this.code = code;
   }
+}
+
+function assertSigningPublicKey(bytes, label) {
+  if (bytes.length === CLASSICAL_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "classical_signature_refused",
+      `${label} is a 32-byte classical Ed25519 key; licensing requires a ${LICENSING_SIGNING_PUBLIC_KEY_LENGTH}-byte ML-DSA-65 verification key.`,
+    );
+  }
+  if (bytes.length !== LICENSING_SIGNING_PUBLIC_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "invalid_signing_public_key",
+      `${label} must be ${LICENSING_SIGNING_PUBLIC_KEY_LENGTH} bytes (ML-DSA-65), got ${bytes.length}.`,
+    );
+  }
+  return bytes;
+}
+
+function assertSignature(bytes, label) {
+  if (bytes.length === CLASSICAL_SIGNATURE_LENGTH) {
+    throw new LicensingProtocolError(
+      "classical_signature_refused",
+      `${label} is a 64-byte classical Ed25519 signature; licensing requires a ${LICENSING_SIGNATURE_LENGTH}-byte pure ML-DSA-65 signature.`,
+    );
+  }
+  if (bytes.length !== LICENSING_SIGNATURE_LENGTH) {
+    throw new LicensingProtocolError(
+      "invalid_signature",
+      `${label} must be ${LICENSING_SIGNATURE_LENGTH} bytes (ML-DSA-65), got ${bytes.length}.`,
+    );
+  }
+  return bytes;
+}
+
+function assertEncryptionPublicKey(bytes, label) {
+  if (bytes.length === CLASSICAL_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "classical_key_exchange_refused",
+      `${label} is a 32-byte classical X25519 key; licensing requires the ${LICENSING_ENCRYPTION_PUBLIC_KEY_LENGTH}-byte hybrid X25519 || ML-KEM-768 public key.`,
+    );
+  }
+  if (bytes.length !== LICENSING_ENCRYPTION_PUBLIC_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "invalid_encryption_public_key",
+      `${label} must be ${LICENSING_ENCRYPTION_PUBLIC_KEY_LENGTH} bytes (32 B X25519 || 1184 B ML-KEM-768), got ${bytes.length}.`,
+    );
+  }
+  return bytes;
 }
 
 export function encodeLicensingChallengeRequest(options) {
@@ -42,15 +127,15 @@ export function encodeLicensingChallengeRequest(options) {
   const requesterXpubOffset = createOptionalString(builder, options.requesterXpub);
   const requesterSigningPubkeyOffset = LCH.createRequesterSigningPubkeyVector(
     builder,
-    cloneRequiredBytes(
-      options.requesterSigningPublicKey,
+    assertSigningPublicKey(
+      cloneRequiredBytes(options.requesterSigningPublicKey, "requesterSigningPublicKey"),
       "requesterSigningPublicKey",
     ),
   );
   const requesterEphemeralPubkeyOffset = LCH.createRequesterEphemeralPubkeyVector(
     builder,
-    cloneRequiredBytes(
-      options.requesterEphemeralPublicKey,
+    assertEncryptionPublicKey(
+      cloneRequiredBytes(options.requesterEphemeralPublicKey, "requesterEphemeralPublicKey"),
       "requesterEphemeralPublicKey",
     ),
   );
@@ -162,6 +247,25 @@ export function decodeLicensingChallengeMessage(bytes) {
   };
 
   if (
+    message.MESSAGE_TYPE() === licensingChallengeMessageType.Request ||
+    decoded.requesterSigningPublicKey.length > 0
+  ) {
+    assertSigningPublicKey(
+      decoded.requesterSigningPublicKey,
+      "challenge REQUESTER_SIGNING_PUBKEY",
+    );
+  }
+  if (
+    message.MESSAGE_TYPE() === licensingChallengeMessageType.Request ||
+    decoded.requesterEphemeralPublicKey.length > 0
+  ) {
+    assertEncryptionPublicKey(
+      decoded.requesterEphemeralPublicKey,
+      "challenge REQUESTER_EPHEMERAL_PUBKEY",
+    );
+  }
+
+  if (
     message.MESSAGE_TYPE() === licensingChallengeMessageType.Response &&
     decoded.challengeNonce.length === 0
   ) {
@@ -192,8 +296,8 @@ export function encodeLicensingProof(options) {
   );
   const requesterEphemeralPubkeyOffset = LPF.createRequesterEphemeralPubkeyVector(
     builder,
-    cloneRequiredBytes(
-      options.requesterEphemeralPublicKey,
+    assertEncryptionPublicKey(
+      cloneRequiredBytes(options.requesterEphemeralPublicKey, "requesterEphemeralPublicKey"),
       "requesterEphemeralPublicKey",
     ),
   );
@@ -206,12 +310,12 @@ export function encodeLicensingProof(options) {
   );
   const signatureOffset = LPF.createSignatureVector(
     builder,
-    cloneRequiredBytes(options.signature, "signature"),
+    assertSignature(cloneRequiredBytes(options.signature, "signature"), "proof signature"),
   );
   const signingPubkeyOffset = LPF.createSigningPubkeyVector(
     builder,
-    cloneRequiredBytes(
-      options.requesterSigningPublicKey,
+    assertSigningPublicKey(
+      cloneRequiredBytes(options.requesterSigningPublicKey, "requesterSigningPublicKey"),
       "requesterSigningPublicKey",
     ),
   );
@@ -259,7 +363,7 @@ export function decodeLicensingProofMessage(bytes) {
     );
   }
 
-  return {
+  const decoded = {
     messageType: proofMessageTypeName(message.MESSAGE_TYPE()),
     reqId,
     moduleId,
@@ -287,6 +391,65 @@ export function decodeLicensingProofMessage(bytes) {
     rejectionMessage: trimOptional(message.REJECTION_MESSAGE()),
     rawBytes: cloneBytes(payload),
   };
+  const isProofRequest =
+    message.MESSAGE_TYPE() === licensingProofMessageType.ProofRequest;
+  if (isProofRequest || decoded.requesterEphemeralPublicKey.length > 0) {
+    assertEncryptionPublicKey(
+      decoded.requesterEphemeralPublicKey,
+      "proof REQUESTER_EPHEMERAL_PUBKEY",
+    );
+  }
+  if (isProofRequest || decoded.requesterSigningPublicKey.length > 0) {
+    assertSigningPublicKey(decoded.requesterSigningPublicKey, "proof SIGNING_PUBKEY");
+  }
+  if (isProofRequest || decoded.signature.length > 0) {
+    assertSignature(decoded.signature, "proof SIGNATURE");
+  }
+  return decoded;
+}
+
+/**
+ * Pure ML-DSA-65 (empty context, deterministic) signature a requester puts in
+ * $LPF SIGNATURE: it signs the provider's $LCH challenge-response bytes
+ * exactly as received. `signingSeed` is the requester's 32-byte ML-DSA-65
+ * seed; a host keyslot may instead pass `sign(message) -> Uint8Array`.
+ */
+export async function signLicensingChallenge({ challengeBytes, signingSeed, sign } = {}) {
+  const message = cloneRequiredBytes(
+    challengeBytes == null ? null : toUint8Array(challengeBytes, "challengeBytes"),
+    "challengeBytes",
+  );
+  if (signingSeed && sign) {
+    throw new TypeError("signLicensingChallenge accepts signingSeed or sign, not both.");
+  }
+  const signature = sign
+    ? cloneOptionalBytes(await sign(message))
+    : await mldsa65Sign(message, cloneRequiredBytes(signingSeed, "signingSeed"));
+  return assertSignature(signature, "proof signature");
+}
+
+/**
+ * Verify a decoded $LPF proof's ML-DSA-65 SIGNATURE over the $LCH challenge
+ * response bytes under the proof's 1952-byte SIGNING_PUBKEY. Classical 64-byte
+ * Ed25519 signatures and 32-byte keys are refused (`classical_signature_refused`).
+ */
+export async function verifyLicensingProofSignature(proof, { challengeBytes } = {}) {
+  const signature = assertSignature(cloneOptionalBytes(proof?.signature), "proof SIGNATURE");
+  const publicKey = assertSigningPublicKey(
+    cloneOptionalBytes(proof?.requesterSigningPublicKey),
+    "proof SIGNING_PUBKEY",
+  );
+  const message = cloneRequiredBytes(
+    challengeBytes == null ? null : toUint8Array(challengeBytes, "challengeBytes"),
+    "challengeBytes",
+  );
+  if (!(await mldsa65Verify(message, signature, publicKey))) {
+    throw new LicensingProtocolError(
+      "invalid_proof_signature",
+      "licensing proof ML-DSA-65 signature verification failed",
+    );
+  }
+  return proof;
 }
 
 export function decodeLicensingGrant(bytes) {
@@ -434,17 +597,15 @@ export function validateLicensingGrant(grant, options = {}) {
       "grant timeout exceeds the requested timeout",
     );
   }
-  const expectedVerifierKeyLength = Number.isFinite(
-    options.grantVerifierPublicKeyLength,
-  )
-    ? options.grantVerifierPublicKeyLength
-    : 32;
-  if (grant.grantVerifierPublicKey.length !== expectedVerifierKeyLength) {
-    throw new LicensingProtocolError(
-      "invalid_grant",
-      `grant verifier public key must be ${expectedVerifierKeyLength} bytes`,
-    );
-  }
+  assertSigningPublicKey(
+    cloneOptionalBytes(grant.grantVerifierPublicKey),
+    "grant GRANT_VERIFIER_PUBKEY",
+  );
+  assertSignature(
+    cloneOptionalBytes(grant.providerSignature),
+    "grant PROVIDER_SIGNATURE",
+  );
+  assertPqWrappedContentKeyHeader(grant.wrappedContentKey.header);
 
   return grant;
 }
@@ -469,14 +630,23 @@ export function encodeUnsignedLicensingGrantForProviderSignature(grant) {
   return encodeUnsignedGrantFromDecodedMessage(grant);
 }
 
+/**
+ * Verify the $LGR PROVIDER_SIGNATURE: pure ML-DSA-65 (FIPS 204, empty context)
+ * over {@link encodeUnsignedLicensingGrantForProviderSignature} under the
+ * 1952-byte GRANT_VERIFIER_PUBKEY, via hd-wallet-wasm's ML-DSA-65 verifier.
+ * `options.verify(publicKey, payload, signature)` may override the verifier
+ * (a host keyslot); sizes are enforced either way and classical 32-byte keys /
+ * 64-byte signatures are refused (`classical_signature_refused`).
+ */
 export async function verifyLicensingGrantProviderSignature(grant, options = {}) {
-  const providerSignature = cloneOptionalBytes(grant?.providerSignature);
-  if (providerSignature.length !== PROVIDER_SIGNATURE_LENGTH) {
-    throw new LicensingProtocolError(
-      "invalid_grant",
-      `licensing grant provider signature must be ${PROVIDER_SIGNATURE_LENGTH} bytes`,
-    );
-  }
+  const providerSignature = assertSignature(
+    cloneOptionalBytes(grant?.providerSignature),
+    "licensing grant provider signature",
+  );
+  const verifierPublicKey = assertSigningPublicKey(
+    cloneOptionalBytes(grant?.grantVerifierPublicKey),
+    "licensing grant verifier public key",
+  );
   if (providerSignature.every((byte) => byte === 0)) {
     throw new LicensingProtocolError(
       "invalid_grant",
@@ -507,15 +677,13 @@ export async function verifyLicensingGrantProviderSignature(grant, options = {})
     );
   }
 
-  if (typeof options.verify !== "function") {
-    throw new TypeError("verifyLicensingGrantProviderSignature requires verify.");
+  if (options.verify != null && typeof options.verify !== "function") {
+    throw new TypeError("verifyLicensingGrantProviderSignature verify must be a function.");
   }
   const unsignedGrant = encodeUnsignedLicensingGrantForProviderSignature(grant);
-  const signatureValid = await options.verify(
-    cloneOptionalBytes(grant.grantVerifierPublicKey),
-    unsignedGrant,
-    providerSignature,
-  );
+  const signatureValid = options.verify
+    ? await options.verify(verifierPublicKey, unsignedGrant, providerSignature)
+    : await mldsa65Verify(unsignedGrant, providerSignature, verifierPublicKey);
   if (!signatureValid) {
     throw new LicensingProtocolError(
       "invalid_grant_signature",
@@ -523,6 +691,33 @@ export async function verifyLicensingGrantProviderSignature(grant, options = {})
     );
   }
   return grant;
+}
+
+/**
+ * Provider side: sign an encoded granted $LGR with pure ML-DSA-65. The
+ * PROVIDER_SIGNATURE vector must already be present (3309 bytes, any content);
+ * it is zeroed, the result signed, and the signature written in place. The
+ * returned bytes verify under {@link verifyLicensingGrantProviderSignature}.
+ */
+export async function signLicensingGrant(grantBytes, { signingSeed, sign } = {}) {
+  const raw = cloneBytes(toUint8Array(grantBytes, "grant bytes"));
+  const root = LGR.getRootAsLGR(new flatbuffers.ByteBuffer(raw));
+  if (root.MESSAGE_TYPE() !== licensingGrantMessageType.Granted) {
+    throw new LicensingProtocolError("invalid_grant", "expected granted licensing record");
+  }
+  const unsigned = encodeUnsignedGrantFromRawRoot(root, raw);
+  if (signingSeed && sign) {
+    throw new TypeError("signLicensingGrant accepts signingSeed or sign, not both.");
+  }
+  const signature = assertSignature(
+    sign
+      ? cloneOptionalBytes(await sign(unsigned))
+      : await mldsa65Sign(unsigned, cloneRequiredBytes(signingSeed, "signingSeed")),
+    "licensing grant provider signature",
+  );
+  const signedRoot = LGR.getRootAsLGR(new flatbuffers.ByteBuffer(unsigned));
+  signedRoot.providerSignatureArray().set(signature);
+  return unsigned;
 }
 
 export function extractGrantModuleDescriptor(grant) {
@@ -536,13 +731,10 @@ export function extractGrantModuleDescriptor(grant) {
 }
 
 function encodeUnsignedGrantFromRawRoot(root, rawBytes) {
-  const providerSignature = root.providerSignatureArray();
-  if (!providerSignature || providerSignature.length !== PROVIDER_SIGNATURE_LENGTH) {
-    throw new LicensingProtocolError(
-      "invalid_grant",
-      `licensing grant provider signature must be ${PROVIDER_SIGNATURE_LENGTH} bytes`,
-    );
-  }
+  assertSignature(
+    cloneOptionalBytes(root.providerSignatureArray()),
+    "licensing grant provider signature",
+  );
 
   const signingBytes = cloneBytes(rawBytes);
   const signingRoot = LGR.getRootAsLGR(new flatbuffers.ByteBuffer(signingBytes));
@@ -702,7 +894,159 @@ export function extractWrappedContentKey(grant) {
       "grant response is missing the wrapped content key",
     );
   }
+  assertPqWrappedContentKeyHeader(grant.wrappedContentKey.header);
   return grant.wrappedContentKey;
+}
+
+/**
+ * Provider side: wrap a 96-byte HybridX25519MlKem768Seed content key to the
+ * requester's 1216-byte hybrid public key. The plaintext is a $KMF frame
+ * (PublicationContent, HybridX25519MlKem768Seed, RawBytes); the result is the
+ * `{ header, encryptedPayload }` pair to place in $LGR
+ * WRAPPED_CONTENT_KEY_HEADER / WRAPPED_CONTENT_KEY_PAYLOAD
+ * (X25519_MLKEM768 + HKDF_SHA256 + AES_256_GCM, AAD = encRecordAad(header)).
+ */
+export async function wrapLicensingContentKey({
+  contentKey,
+  contentKeyId,
+  recipientPublicKey,
+  context,
+  recipientKeyId = null,
+  expiresAtMs = 0,
+  timestamp = null,
+  encapsulationSeed = null,
+  nonceStart = null,
+} = {}) {
+  const keyBytes = cloneRequiredBytes(contentKey, "contentKey");
+  if (keyBytes.length !== LICENSING_CONTENT_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "invalid_content_key",
+      `licensing content key must be the ${LICENSING_CONTENT_KEY_LENGTH}-byte hybrid X25519+ML-KEM-768 seed, got ${keyBytes.length}.`,
+    );
+  }
+  const publicKey = assertEncryptionPublicKey(
+    cloneRequiredBytes(recipientPublicKey, "recipientPublicKey"),
+    "recipientPublicKey",
+  );
+  const kmfBuilder = new flatbuffers.Builder(256);
+  const keyIdOffset = createOptionalString(kmfBuilder, contentKeyId);
+  const keyBytesOffset = KMF.createKeyBytesVector(kmfBuilder, keyBytes);
+  const kmfOffset = KMF.createKMF(
+    kmfBuilder,
+    keyIdOffset,
+    keyMaterialRole.PublicationContent,
+    keyMaterialAlgorithm.HybridX25519MlKem768Seed,
+    keyMaterialEncoding.RawBytes,
+    keyBytesOffset,
+    1,
+    BigInt(normalizeInteger(expiresAtMs, "expiresAtMs")),
+  );
+  KMF.finishKMFBuffer(kmfBuilder, kmfOffset);
+  const { enc, ciphertext } = await encryptBytesToEncRecord({
+    plaintext: kmfBuilder.asUint8Array(),
+    recipientPublicKey: publicKey,
+    context: normalizeRequiredString(context, "context"),
+    recipientKeyId,
+    rootType: "$KMF",
+    encapsulationSeed,
+    nonceStart,
+    timestamp: timestamp ?? Date.now(),
+    label: "wrapLicensingContentKey",
+  });
+  return { header: enc, encryptedPayload: ciphertext };
+}
+
+/**
+ * Requester side: open the $LGR wrapped content key with the requester's
+ * 96-byte hybrid seed (or a `keyDecapsulation` provider, see
+ * transport/pki.js) and return the $KMF frame it carries; `keyBytes` is the
+ * 96-byte HybridX25519MlKem768Seed content key.
+ */
+export async function unwrapLicensingContentKey(grant, { recipientPrivateKey, keyDecapsulation } = {}) {
+  const wrapped = extractWrappedContentKey(grant);
+  let plaintext;
+  try {
+    plaintext = await decryptBytesWithEncRecord({
+      enc: wrappedHeaderToEncRecord(wrapped.header),
+      ciphertext: wrapped.encryptedPayload,
+      recipientPrivateKey,
+      keyDecapsulation,
+      label: "unwrapLicensingContentKey",
+    });
+  } catch (error) {
+    if (error instanceof LicensingProtocolError) throw error;
+    const wrappedError = new LicensingProtocolError(
+      error?.code === "classical_delivery_refused"
+        ? "classical_delivery_refused"
+        : "content_key_unwrap_failed",
+      `licensing wrapped content key could not be opened: ${error?.message ?? error}`,
+    );
+    wrappedError.cause = error;
+    throw wrappedError;
+  }
+  const keyMaterial = decodeWrappedKeyMaterialFrame(plaintext);
+  if (!keyMaterial) {
+    throw new LicensingProtocolError(
+      "invalid_grant",
+      "licensing wrapped content key plaintext is not a $KMF frame",
+    );
+  }
+  if (keyMaterial.algorithm !== keyMaterialAlgorithm.HybridX25519MlKem768Seed) {
+    throw new LicensingProtocolError(
+      "invalid_content_key",
+      `licensing content key algorithm must be HybridX25519MlKem768Seed, got ${keyMaterial.algorithmName}.`,
+    );
+  }
+  if (keyMaterial.keyBytes.length !== LICENSING_CONTENT_KEY_LENGTH) {
+    throw new LicensingProtocolError(
+      "invalid_content_key",
+      `licensing content key must be ${LICENSING_CONTENT_KEY_LENGTH} bytes, got ${keyMaterial.keyBytes.length}.`,
+    );
+  }
+  return keyMaterial;
+}
+
+function wrappedHeaderToEncRecord(header) {
+  return {
+    version: header.version,
+    keyExchange: header.keyExchange,
+    symmetric: header.symmetric,
+    keyDerivation: header.keyDerivation,
+    ephemeralPublicKey: header.ephemeralPublicKey,
+    nonceStart: header.nonceStart,
+    recipientKeyId: header.recipientKeyId,
+    context: header.context,
+    schemaHash: header.schemaHash,
+    rootType: header.rootType,
+    timestamp: header.timestamp ?? 0,
+    kemCiphertext: header.kemCiphertext,
+    authTag: header.authTag,
+  };
+}
+
+function assertPqWrappedContentKeyHeader(header) {
+  if (!header) {
+    throw new LicensingProtocolError(
+      "invalid_grant",
+      "wrapped content key header is missing",
+    );
+  }
+  if (header.keyExchange === "X25519" || header.symmetric === "AES_256_CTR") {
+    throw new LicensingProtocolError(
+      "classical_delivery_refused",
+      `wrapped content key uses classical ${header.keyExchange}/${header.symmetric}; licensing requires X25519_MLKEM768 + HKDF_SHA256 + AES_256_GCM.`,
+    );
+  }
+  const fail = (message) => {
+    throw new LicensingProtocolError("invalid_grant", `wrapped content key ${message}`);
+  };
+  if (header.keyExchange !== "X25519_MLKEM768") fail(`KEY_EXCHANGE must be X25519_MLKEM768, got ${header.keyExchange}`);
+  if (header.symmetric !== "AES_256_GCM") fail(`SYMMETRIC must be AES_256_GCM, got ${header.symmetric}`);
+  if (header.keyDerivation !== "HKDF_SHA256") fail(`KEY_DERIVATION must be HKDF_SHA256, got ${header.keyDerivation}`);
+  if (header.ephemeralPublicKey?.length !== X25519_EPHEMERAL_KEY_LENGTH) fail(`EPHEMERAL_PUBLIC_KEY must be ${X25519_EPHEMERAL_KEY_LENGTH} bytes`);
+  if (header.kemCiphertext?.length !== MLKEM768_CIPHERTEXT_LENGTH) fail(`KEM_CIPHERTEXT must be ${MLKEM768_CIPHERTEXT_LENGTH} bytes`);
+  if (header.nonceStart?.length !== GCM_NONCE_LENGTH) fail(`NONCE_START must be ${GCM_NONCE_LENGTH} bytes`);
+  if (header.authTag?.length !== GCM_TAG_LENGTH) fail(`AUTH_TAG must be ${GCM_TAG_LENGTH} bytes`);
 }
 
 function decodeGrantModuleDescriptor(moduleDescriptor) {
@@ -774,15 +1118,11 @@ function decodeWrappedContentKey(header, payload, expiresAtMs) {
   const nonceStart = cloneOptionalBytes(header.nonceStartArray());
   const recipientKeyIdBytes = cloneOptionalBytes(header.recipientKeyIdArray());
   const schemaHash = cloneOptionalBytes(header.schemaHashArray());
-  if (providerEphemeralPublicKey.length === 0 || nonceStart.length === 0) {
-    throw new LicensingProtocolError(
-      "invalid_grant",
-      "wrapped content key header is incomplete",
-    );
-  }
+  const kemCiphertext = cloneOptionalBytes(header.kemCiphertextArray());
+  const authTag = cloneOptionalBytes(header.authTagArray());
 
   const keyMaterial = decodeWrappedKeyMaterialFrame(encryptedPayload);
-  return {
+  const decoded = {
     wrappingAlgorithm: wrappedContentKeySchemeName(header),
     contentKeyId: keyMaterial?.keyId,
     contentKeyRole: keyMaterial?.roleName,
@@ -797,7 +1137,8 @@ function decodeWrappedContentKey(header, payload, expiresAtMs) {
     hkdfSalt: new Uint8Array(0),
     iv: nonceStart,
     ciphertext: encryptedPayload,
-    tag: new Uint8Array(0),
+    tag: authTag,
+    kemCiphertext,
     expiresAtMs,
     recipientPublicKey: new Uint8Array(0),
     ephemeralPublicKey: providerEphemeralPublicKey,
@@ -813,6 +1154,8 @@ function decodeWrappedContentKey(header, payload, expiresAtMs) {
       context: trimOptional(header.CONTEXT()),
       schemaHash,
       rootType: trimOptional(header.ROOT_TYPE()),
+      kemCiphertext,
+      authTag,
       timestamp:
         header.TIMESTAMP() > 0n
           ? numberFromUint64(
@@ -826,6 +1169,8 @@ function decodeWrappedContentKey(header, payload, expiresAtMs) {
     schemaHash,
     keyMaterialRootType: trimOptional(header.ROOT_TYPE()),
   };
+  assertPqWrappedContentKeyHeader(decoded.header);
+  return decoded;
 }
 
 function decodeWrappedKeyMaterialFrame(bytes) {
@@ -946,18 +1291,15 @@ function normalizeKeyExchange(value) {
   if (typeof value === "number") {
     return value;
   }
-  switch (String(value ?? "X25519").trim().toUpperCase()) {
-    case "X25519":
-      return KeyExchange.X25519;
-    case "SECP256K1":
-      return KeyExchange.Secp256k1;
-    case "P256":
-      return KeyExchange.P256;
+  switch (String(value ?? "X25519_MLKEM768").trim().toUpperCase()) {
     case "X25519_MLKEM768":
     case "X25519-MLKEM768":
       return KeyExchange.X25519_MLKEM768;
     default:
-      return KeyExchange.X25519;
+      throw new LicensingProtocolError(
+        "classical_delivery_refused",
+        `wrapped content key KEY_EXCHANGE ${value} is not X25519_MLKEM768`,
+      );
   }
 }
 
@@ -965,11 +1307,14 @@ function normalizeSymmetricAlgorithm(value) {
   if (typeof value === "number") {
     return value;
   }
-  switch (String(value ?? "AES_256_CTR").trim().toUpperCase()) {
-    case "AES_256_CTR":
-      return SymmetricAlgo.AES_256_CTR;
+  switch (String(value ?? "AES_256_GCM").trim().toUpperCase()) {
+    case "AES_256_GCM":
+      return SymmetricAlgo.AES_256_GCM;
     default:
-      return SymmetricAlgo.AES_256_CTR;
+      throw new LicensingProtocolError(
+        "classical_delivery_refused",
+        `wrapped content key SYMMETRIC ${value} is not AES_256_GCM`,
+      );
   }
 }
 
@@ -1037,11 +1382,11 @@ function grantMessageTypeName(value) {
 
 function wrappedContentKeySchemeName(value) {
   if (
-    value.KEY_EXCHANGE() === KeyExchange.X25519 &&
+    value.KEY_EXCHANGE() === KeyExchange.X25519_MLKEM768 &&
     value.KEY_DERIVATION() === KDF.HKDF_SHA256 &&
-    value.SYMMETRIC() === SymmetricAlgo.AES_256_CTR
+    value.SYMMETRIC() === SymmetricAlgo.AES_256_GCM
   ) {
-    return "x25519-hkdf-sha256-aes-256-ctr-rec";
+    return LICENSING_WRAPPED_CONTENT_KEY_SCHEME;
   }
   return [
     keyExchangeName(value.KEY_EXCHANGE()),
@@ -1072,6 +1417,8 @@ function symmetricAlgorithmName(value) {
   switch (value) {
     case SymmetricAlgo.AES_256_CTR:
       return "AES_256_CTR";
+    case SymmetricAlgo.AES_256_GCM:
+      return "AES_256_GCM";
     default:
       return `UNKNOWN_${value}`;
   }
@@ -1081,6 +1428,10 @@ function keyDerivationName(value) {
   switch (value) {
     case KDF.HKDF_SHA256:
       return "HKDF_SHA256";
+    case KDF.HKDF_SHA384:
+      return "HKDF_SHA384";
+    case KDF.SHAKE256:
+      return "SHAKE256";
     default:
       return `UNKNOWN_${value}`;
   }
@@ -1103,25 +1454,12 @@ function keyMaterialRoleName(value) {
   }
 }
 
+// Every $KMF keyMaterialAlgorithm member by name, the post-quantum members
+// (MlDsa65Seed, MlDsa65Public, HybridX25519MlKem768Seed, ...) included; $KRF
+// keyReferenceAlgorithm carries the same names (SDS 1.320.0).
 function keyMaterialAlgorithmName(value) {
-  switch (value) {
-    case keyMaterialAlgorithm.Ed25519Seed:
-      return "Ed25519Seed";
-    case keyMaterialAlgorithm.Ed25519Public:
-      return "Ed25519Public";
-    case keyMaterialAlgorithm.X25519Private:
-      return "X25519Private";
-    case keyMaterialAlgorithm.X25519Public:
-      return "X25519Public";
-    case keyMaterialAlgorithm.Aes256Gcm:
-      return "Aes256Gcm";
-    case keyMaterialAlgorithm.Opaque:
-      return "Opaque";
-    case keyMaterialAlgorithm.Unknown:
-      return "Unknown";
-    default:
-      return `UNKNOWN_${value}`;
-  }
+  const name = keyMaterialAlgorithm[value];
+  return typeof name === "string" ? name : `UNKNOWN_${value}`;
 }
 
 function keyMaterialEncodingName(value) {

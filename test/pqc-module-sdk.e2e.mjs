@@ -31,6 +31,19 @@
 //    combiner, Go's HPKE recipient opens it, and Go's HPKE sender's
 //    encapsulation decapsulates in each runtime to Go's shared secret; the
 //    AES key derived from Go's shared secret opens the SDK envelope.
+// 4. Licensing records, pure PQ (DigitalArsenal/spacedatanetwork-stack#1652,
+//    SDK 0.15.0): $LCH request with a 1216 B hybrid X25519||ML-KEM-768
+//    requester key and a 1952 B ML-DSA-65 requester signing key; the
+//    requester signs the provider's $LCH response with ML-DSA-65 (3309 B) in
+//    $LPF and the proof verifies; the provider wraps a 96 B hybrid content key
+//    in $LGR (X25519_MLKEM768 + HKDF_SHA256 + AES_256_GCM, KEM_CIPHERTEXT
+//    1088 B, AUTH_TAG 16 B, AAD = encRecordAad), signs the grant with
+//    ML-DSA-65 (1952 B verifier key, 3309 B signature), and the requester
+//    decodes, validates, verifies and unwraps it to the exact content key;
+//    node:crypto independently opens the wrapped key with the X-Wing secret
+//    and the encRecordAad bytes. Refused: 32 B Ed25519/X25519 keys, 64 B
+//    Ed25519 proof and grant signatures (a real Ed25519 grant signature
+//    included), classical X25519/AES_256_CTR wrapped keys.
 //
 // No network. Fails closed when Go 1.26, the headless shell or
 // hd-wallet-wasm 2.3.0 is missing.
@@ -47,10 +60,16 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 
+import * as flatbuffers from "flatbuffers";
+import * as LCHModule from "spacedatastandards.org/lib/js/LCH/main.js";
+import * as LGRModule from "spacedatastandards.org/lib/js/LGR/main.js";
+
 import * as nodeSdk from "../src/index.js";
+import * as licensingSdk from "../src/licensing/index.js";
 import * as wasmCrypto from "../src/utils/wasmCrypto.js";
 import { resolveHeadlessShell } from "../src/testing/headlessShell.js";
 
+const SDS = { ...LCHModule, ...LGRModule };
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const started = Date.now();
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
@@ -71,6 +90,12 @@ const INPUT = {
   // Classical material, only to prove it is refused.
   ed25519SeedHex: createHash("sha256").update("sdm-pqc-e2e ed25519").digest("hex"),
   x25519PrivateHex: createHash("sha256").update("sdm-pqc-e2e x25519").digest("hex"),
+  // Licensing: ML-DSA-65 seeds, the 96 B hybrid content key, the grant wrap's encapsulation randomness.
+  requesterSigningSeedHex: createHash("sha256").update("sdm-pqc-e2e licensing requester").digest("hex"),
+  providerSigningSeedHex: createHash("sha256").update("sdm-pqc-e2e licensing provider").digest("hex"),
+  contentKeySeedHex: createHash("sha512").update("sdm-pqc-e2e content key").digest("hex") +
+    createHash("sha256").update("sdm-pqc-e2e content key tail").digest("hex"),
+  grantEncapsulationSeedHex: createHash("sha512").update("sdm-pqc-e2e grant eseed").digest("hex"),
 };
 assert.equal(INPUT.recipientSeedHex.length, 192);
 
@@ -245,6 +270,130 @@ async function battery(sdk, input, go) {
   });
   check(hex(unb64(unwrapped.plaintext)) === hex(contentKey), "keyslot.unwrap x25519-ml-kem-768 opens a sealed content key");
 
+  // ---- 4. pure-PQ licensing records: $LCH / $LPF / $LGR ------------------------------------------------
+  const lic = { moduleId: "com.space-data-network.pqc-licensed", moduleVersion: "1.0.0", domain: "app.example.com" };
+  const requesterSigningSeed = unhex(input.requesterSigningSeedHex);
+  const requesterSigningPublic = await sdk.mldsa65PublicKey(requesterSigningSeed);
+  const providerSigningSeed = unhex(input.providerSigningSeedHex);
+  const providerSigningPublic = await sdk.mldsa65PublicKey(providerSigningSeed);
+  check(requesterSigningPublic.length === 1952 && providerSigningPublic.length === 1952, "requester and provider ML-DSA-65 keys are 1952 bytes");
+  const sync = (fn) => (async () => fn())();
+  const request = {
+    reqId: "req-pqc-1", moduleId: lic.moduleId, moduleVersion: lic.moduleVersion, requesterPeerId: "requester-peer",
+    requesterXpub: "xpub-requester", requesterSigningPublicKey: requesterSigningPublic, requesterEphemeralPublicKey: recipient.publicKey,
+    requesterDomain: lic.domain, requestedTimeoutMs: 300_000, requestedAtMs: 1_767_225_600_000, providerPeerId: "provider-peer",
+  };
+  const lchBytes = sdk.encodeLicensingChallengeRequest(request);
+  const lch = sdk.decodeLicensingChallengeMessage(lchBytes);
+  check(lch.messageType === "request" && lch.requesterEphemeralPublicKey.length === 1216 && hex(lch.requesterEphemeralPublicKey) === hex(recipient.publicKey),
+    "$LCH request carries the 1216 B hybrid requester encryption key");
+  check(lch.requesterSigningPublicKey.length === 1952 && hex(lch.requesterSigningPublicKey) === hex(requesterSigningPublic),
+    "$LCH request carries the 1952 B ML-DSA-65 requester signing key");
+  out.lchRequestHex = hex(lchBytes);
+
+  // Provider's $LCH response, signed by the requester in $LPF.
+  const challengeBytes = sdk.encodeTestChallengeResponse({ reqId: request.reqId, moduleId: lic.moduleId, moduleVersion: lic.moduleVersion,
+    providerPeerId: request.providerPeerId, challengeNonce: unhex("5a".repeat(32)), expiresAtMs: 1_767_225_900_000n });
+  check(sdk.decodeLicensingChallengeMessage(challengeBytes).messageType === "response", "$LCH challenge response decodes");
+  const proofSignature = await sdk.signLicensingChallenge({ challengeBytes, signingSeed: requesterSigningSeed });
+  check(proofSignature.length === 3309, "$LPF proof signature is 3309 B ML-DSA-65");
+  const lpfBytes = sdk.encodeLicensingProof({
+    reqId: request.reqId, moduleId: lic.moduleId, moduleVersion: lic.moduleVersion, requesterPeerId: request.requesterPeerId,
+    requesterXpub: request.requesterXpub, requesterDomain: lic.domain, requestedTimeoutMs: 300_000,
+    requesterEphemeralPublicKey: recipient.publicKey, challengeNonce: unhex("5a".repeat(32)), challengeExpiresAtMs: 1_767_225_900_000,
+    providerPeerId: request.providerPeerId, signature: proofSignature, requesterSigningPublicKey: requesterSigningPublic, timestampMs: 1_767_225_700_000,
+  });
+  const lpf = sdk.decodeLicensingProofMessage(lpfBytes);
+  check(lpf.signature.length === 3309 && lpf.requesterSigningPublicKey.length === 1952 && lpf.requesterEphemeralPublicKey.length === 1216,
+    "$LPF round-trips 3309 B signature, 1952 B signing key, 1216 B hybrid key");
+  check((await sdk.verifyLicensingProofSignature(lpf, { challengeBytes })) === lpf, "$LPF ML-DSA-65 proof verifies over the $LCH response");
+  await refusedWith(sdk.verifyLicensingProofSignature(lpf, { challengeBytes: Uint8Array.from(challengeBytes, (b, i) => (i === 20 ? b ^ 1 : b)) }),
+    "invalid_proof_signature", "$LPF proof over a tampered $LCH response is refused");
+  out.lpfHex = hex(lpfBytes);
+
+  // Provider wraps the 96 B hybrid content key and signs the $LGR.
+  const licenseContentKey = unhex(input.contentKeySeedHex);
+  check(licenseContentKey.length === 96, "licensing content key is the 96 B hybrid seed");
+  const grantContext = `license-grant:${lic.moduleId}:${lic.moduleVersion}`;
+  const wrapped = await sdk.wrapLicensingContentKey({
+    contentKey: licenseContentKey, contentKeyId: `${lic.moduleId}:${lic.moduleVersion}`, recipientPublicKey: recipient.publicKey, context: grantContext,
+    recipientKeyId: unhex("72".repeat(16)), expiresAtMs: 1_767_229_200_000, timestamp: 1_767_225_600_000,
+    encapsulationSeed: unhex(input.grantEncapsulationSeedHex), nonceStart: unhex(input.nonceHex),
+  });
+  const grantOptions = {
+    reqId: request.reqId, moduleId: lic.moduleId, moduleVersion: lic.moduleVersion, domain: lic.domain, expiresAtMs: 1_767_229_200_000n,
+    header: wrapped.header, encryptedPayload: wrapped.encryptedPayload, verifierPublicKey: providerSigningPublic, providerSignature: new Uint8Array(3309),
+  };
+  const signedGrantBytes = await sdk.signLicensingGrant(sdk.encodeTestGrant(grantOptions), { signingSeed: providerSigningSeed });
+  const grant = sdk.validateLicensingGrant(sdk.decodeLicensingGrant(signedGrantBytes), {
+    reqId: request.reqId, moduleId: lic.moduleId, moduleVersion: lic.moduleVersion, expectedDomain: lic.domain, requestedTimeoutMs: 300_000 });
+  check(grant.providerSignature.length === 3309 && grant.grantVerifierPublicKey.length === 1952, "$LGR carries a 3309 B ML-DSA-65 signature and 1952 B verifier key");
+  check((await sdk.verifyLicensingGrantProviderSignature(grant, { requestedAtMs: 1_767_225_600_000 })) === grant, "$LGR ML-DSA-65 provider signature verifies (hd-wallet-wasm)");
+  const wck = sdk.extractWrappedContentKey(grant);
+  check(wck.wrappingAlgorithm === sdk.LICENSING_WRAPPED_CONTENT_KEY_SCHEME && wck.wrappingAlgorithm === "x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec",
+    "$LGR wrapping algorithm is x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec");
+  check(wck.header.keyExchange === "X25519_MLKEM768" && wck.header.symmetric === "AES_256_GCM" && wck.header.keyDerivation === "HKDF_SHA256",
+    "$LGR wrapped key header X25519_MLKEM768 + AES_256_GCM + HKDF_SHA256");
+  check(wck.header.ephemeralPublicKey.length === 32 && wck.header.kemCiphertext.length === 1088 && wck.header.nonceStart.length === 12 && wck.header.authTag.length === 16,
+    "$LGR wrapped key header 32 B ephemeral, 1088 B KEM_CIPHERTEXT, 12 B NONCE_START, 16 B AUTH_TAG");
+  const unwrappedKey = await sdk.unwrapLicensingContentKey(grant, { recipientPrivateKey: recipient.seed });
+  check(hex(unwrappedKey.keyBytes) === hex(licenseContentKey) && unwrappedKey.algorithmName === "HybridX25519MlKem768Seed",
+    "$LGR content key unwraps to the exact 96 B HybridX25519MlKem768Seed");
+  out.lgrSignedHex = hex(signedGrantBytes);
+  out.lgrWrapAadHex = hex(sdk.encRecordAad({ ...wrapped.header }));
+  out.lgrWrapEphemeralHex = hex(wck.header.ephemeralPublicKey);
+  out.lgrWrapKemCiphertextHex = hex(wck.header.kemCiphertext);
+  out.lgrWrapTagHex = hex(wck.header.authTag);
+  out.lgrWrapCiphertextHex = hex(wck.encryptedPayload);
+  out.lgrWrapContext = wck.header.context;
+
+  // Tampering and wrong keys.
+  const flippedSig = Uint8Array.from(grant.providerSignature); flippedSig[100] ^= 1;
+  await refusedWith(sdk.verifyLicensingGrantProviderSignature({ ...grant, providerSignature: flippedSig }), "invalid_grant_signature", "a flipped $LGR ML-DSA-65 signature byte is refused");
+  const otherProvider = await sdk.mldsa65PublicKey(unhex("11".repeat(32)));
+  await refusedWith(sdk.verifyLicensingGrantProviderSignature({ ...grant, grantVerifierPublicKey: otherProvider }), "invalid_grant_signature", "$LGR under another ML-DSA-65 verifier key is refused");
+  await refusedWith(sdk.unwrapLicensingContentKey(grant, { recipientPrivateKey: stranger.privateKey }), "content_key_unwrap_failed", "another recipient cannot unwrap the $LGR content key");
+  const tamperedHeaderGrant = sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, header: { ...wrapped.header, context: grantContext + "x" } }));
+  await refusedWith(sdk.unwrapLicensingContentKey(tamperedHeaderGrant, { recipientPrivateKey: recipient.seed }), "content_key_unwrap_failed", "tampered $LGR wrapped-key header (AAD) is refused");
+
+  // Classical material: refused by name.
+  const edPublicKey32 = await sdk.ed25519PublicKey(edSeed);
+  await refusedWith(sync(() => sdk.encodeLicensingChallengeRequest({ ...request, requesterSigningPublicKey: edPublicKey32 })),
+    "classical_signature_refused", "$LCH 32 B Ed25519 requester signing key is refused");
+  await refusedWith(sync(() => sdk.encodeLicensingChallengeRequest({ ...request, requesterEphemeralPublicKey: x25519Public })),
+    "classical_key_exchange_refused", "$LCH 32 B X25519 requester encryption key is refused");
+  await refusedWith(sync(() => sdk.decodeLicensingChallengeMessage(sdk.encodeTestChallengeRequestRaw({ ...request, requesterSigningPublicKey: edPublicKey32 }))),
+    "classical_signature_refused", "decoding a $LCH request with a 32 B Ed25519 signing key is refused");
+  await refusedWith(sync(() => sdk.decodeLicensingChallengeMessage(sdk.encodeTestChallengeRequestRaw({ ...request, requesterEphemeralPublicKey: x25519Public }))),
+    "classical_key_exchange_refused", "decoding a $LCH request with a 32 B X25519 encryption key is refused");
+  const edProofSignature = await sdk.ed25519Sign(challengeBytes, edSeed);
+  check(edProofSignature.length === 64, "the Ed25519 proof signature is itself 64 bytes");
+  await refusedWith(sync(() => sdk.encodeLicensingProof({ ...lpf, requesterDomain: lic.domain, signature: edProofSignature })),
+    "classical_signature_refused", "$LPF 64 B Ed25519 proof signature is refused");
+  await refusedWith(sync(() => sdk.encodeLicensingProof({ ...lpf, requesterDomain: lic.domain, requesterSigningPublicKey: edPublicKey32 })),
+    "classical_signature_refused", "$LPF 32 B Ed25519 signing key is refused");
+  await refusedWith(sync(() => sdk.encodeLicensingProof({ ...lpf, requesterDomain: lic.domain, requesterEphemeralPublicKey: x25519Public })),
+    "classical_key_exchange_refused", "$LPF 32 B X25519 encryption key is refused");
+  await refusedWith(sdk.verifyLicensingProofSignature({ ...lpf, signature: edProofSignature, requesterSigningPublicKey: edPublicKey32 }, { challengeBytes }),
+    "classical_signature_refused", "verifying a 64 B Ed25519 $LPF proof is refused");
+  // A CORRECT Ed25519 signature over the unsigned grant, as 0.14.x wrote it.
+  const edGrantBytes = sdk.encodeTestGrant({ ...grantOptions, verifierPublicKey: edPublicKey32, providerSignature: new Uint8Array(64) });
+  const edGrantUnsigned = sdk.encodeUnsignedLicensingGrantForProviderSignature({ ...sdk.decodeLicensingGrant(edGrantBytes), rawBytes: null, providerSignature: new Uint8Array(64) });
+  const edGrantSignature = await sdk.ed25519Sign(edGrantUnsigned, edSeed);
+  const edGrant = sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, verifierPublicKey: edPublicKey32, providerSignature: edGrantSignature }));
+  await refusedWith(sdk.verifyLicensingGrantProviderSignature(edGrant), "classical_signature_refused", "a 64 B Ed25519 $LGR provider signature is refused by name");
+  await refusedWith(sync(() => sdk.validateLicensingGrant(edGrant)), "classical_signature_refused", "validateLicensingGrant refuses the Ed25519 $LGR");
+  await refusedWith(sync(() => sdk.validateLicensingGrant(sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, verifierPublicKey: edPublicKey32 })))),
+    "classical_signature_refused", "validateLicensingGrant refuses a 32 B Ed25519 verifier key");
+  await refusedWith(sync(() => sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, header: { ...wrapped.header, keyExchange: "X25519", kemCiphertext: null } }))),
+    "classical_delivery_refused", "$LGR classical X25519 wrapped key is refused");
+  await refusedWith(sync(() => sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, header: { ...wrapped.header, keyExchange: "X25519", symmetric: "AES_256_CTR", kemCiphertext: null, authTag: null } }))),
+    "classical_delivery_refused", "$LGR classical X25519 + AES_256_CTR wrapped key is refused");
+  await refusedWith(sync(() => sdk.decodeLicensingGrant(sdk.encodeTestGrant({ ...grantOptions, header: { ...wrapped.header, symmetric: "AES_256_CTR" } }))),
+    "classical_delivery_refused", "$LGR AES_256_CTR wrapped key is refused");
+  await refusedWith(sdk.wrapLicensingContentKey({ contentKey: licenseContentKey, recipientPublicKey: x25519Public, context: grantContext }),
+    "classical_key_exchange_refused", "wrapping a content key to a 32 B X25519 key is refused");
+
   // ---- 3. Go's answers, decapsulated here -----------------------------------------------------------
   if (go) {
     const goEnc = unhex(go.senderEnc); // Go order: ML-KEM ct || X25519 eph
@@ -255,16 +404,90 @@ async function battery(sdk, input, go) {
   return out;
 }
 
+// Test-side provider encoders ($LCH response, raw $LCH request, $LGR), self-contained so the page can
+// rebuild them from the same SDS classes: makeLicensingFixtures(fb, sds) -> { encodeTestGrant, ... }.
+function makeLicensingFixtures(fb, sds) {
+  const { LCH, licensingChallengeMessageType, licensingChallengeRole, LGR, ENC, PLG, licensingGrantMessageType, KeyExchange, SymmetricAlgo, KDF } = sds;
+  const vec = (builder, create, bytes) => (bytes && bytes.length ? create(builder, bytes) : 0);
+  const optString = (builder, text) => (text ? builder.createString(text) : 0);
+  return {
+    encodeTestChallengeResponse(o) {
+      const b = new fb.Builder(256);
+      const reqId = b.createString(o.reqId), moduleId = b.createString(o.moduleId), version = optString(b, o.moduleVersion);
+      const peer = b.createString(o.providerPeerId), nonce = LCH.createChallengeNonceVector(b, o.challengeNonce);
+      const root = LCH.createLCH(b, licensingChallengeMessageType.Response, licensingChallengeRole.Provider, reqId, moduleId, version,
+        0, 0, 0, 0, 0, 0n, 0n, nonce, o.expiresAtMs, peer, 0, 0, 0);
+      LCH.finishLCHBuffer(b, root);
+      return b.asUint8Array();
+    },
+    // A $LCH request written without the SDK's encoder checks, to prove the decoder refuses classical keys.
+    encodeTestChallengeRequestRaw(o) {
+      const b = new fb.Builder(512);
+      const reqId = b.createString(o.reqId), moduleId = b.createString(o.moduleId), version = optString(b, o.moduleVersion);
+      const requester = b.createString(o.requesterPeerId), xpub = optString(b, o.requesterXpub);
+      const signing = LCH.createRequesterSigningPubkeyVector(b, o.requesterSigningPublicKey);
+      const eph = LCH.createRequesterEphemeralPubkeyVector(b, o.requesterEphemeralPublicKey);
+      const domain = b.createString(o.requesterDomain), provider = b.createString(o.providerPeerId);
+      const root = LCH.createLCH(b, licensingChallengeMessageType.Request, licensingChallengeRole.Requester, reqId, moduleId, version,
+        requester, xpub, signing, eph, domain, BigInt(o.requestedTimeoutMs), BigInt(o.requestedAtMs), 0, 0n, provider, 0, 0, 0);
+      LCH.finishLCHBuffer(b, root);
+      return b.asUint8Array();
+    },
+    encodeTestGrant(o) {
+      const b = new fb.Builder(8192);
+      const h = o.header;
+      const keyExchange = { X25519: KeyExchange.X25519, X25519_MLKEM768: KeyExchange.X25519_MLKEM768 }[h.keyExchange];
+      const symmetric = { AES_256_CTR: SymmetricAlgo.AES_256_CTR, AES_256_GCM: SymmetricAlgo.AES_256_GCM }[h.symmetric];
+      const ephemeral = vec(b, ENC.createEphemeralPublicKeyVector, h.ephemeralPublicKey);
+      const nonceStart = vec(b, ENC.createNonceStartVector, h.nonceStart);
+      const recipientKeyId = vec(b, ENC.createRecipientKeyIdVector, h.recipientKeyId);
+      const context = optString(b, h.context), rootType = optString(b, h.rootType);
+      const schemaHash = vec(b, ENC.createSchemaHashVector, h.schemaHash);
+      const kem = vec(b, ENC.createKemCiphertextVector, h.kemCiphertext), tag = vec(b, ENC.createAuthTagVector, h.authTag);
+      const header = ENC.createENC(b, Number(h.version ?? 1), keyExchange, symmetric, KDF.HKDF_SHA256, ephemeral, nonceStart, recipientKeyId,
+        context, schemaHash, rootType, BigInt(h.timestamp ?? 0), kem, tag);
+      const payload = LGR.createWrappedContentKeyPayloadVector(b, o.encryptedPayload);
+      const pluginId = b.createString(o.moduleId), pluginName = b.createString(o.moduleId), pVersion = b.createString(o.moduleVersion), cid = b.createString("bafy-pqc-licensed-module");
+      const wasmHash = PLG.createWasmHashVector(b, new Uint8Array(32).fill(7)), keyId = b.createString(`${o.moduleId}:${o.moduleVersion}`);
+      PLG.startPLG(b);
+      PLG.addPluginId(b, pluginId); PLG.addName(b, pluginName); PLG.addVersion(b, pVersion); PLG.addWasmHash(b, wasmHash); PLG.addWasmSize(b, 15n);
+      PLG.addWasmCid(b, cid); PLG.addEncrypted(b, true); PLG.addKeyId(b, keyId); PLG.addMaxGrantTimeoutMs(b, 300000n);
+      const descriptor = PLG.endPLG(b);
+      const reqId = b.createString(o.reqId), moduleId = b.createString(o.moduleId), version = b.createString(o.moduleVersion);
+      const domain = b.createString(o.domain), granted = b.createString(o.domain), status = b.createString("active");
+      const verifier = LGR.createGrantVerifierPubkeyVector(b, o.verifierPublicKey);
+      const signature = LGR.createProviderSignatureVector(b, o.providerSignature);
+      LGR.startLGR(b);
+      LGR.addMessageType(b, licensingGrantMessageType.Granted);
+      LGR.addRequestId(b, reqId); LGR.addModuleId(b, moduleId); LGR.addModuleVersion(b, version);
+      LGR.addRequestedDomain(b, domain); LGR.addRequestedTimeoutMs(b, 300000n);
+      LGR.addGrantedDomain(b, granted); LGR.addGrantedTimeoutMs(b, 300000n); LGR.addExpiresAt(b, o.expiresAtMs);
+      LGR.addGrantStatus(b, status); LGR.addModuleDescriptor(b, descriptor);
+      LGR.addWrappedContentKeyHeader(b, header); LGR.addWrappedContentKeyPayload(b, payload);
+      LGR.addGrantVerifierPubkey(b, verifier); LGR.addProviderSignature(b, signature);
+      LGR.finishLGRBuffer(b, LGR.endLGR(b));
+      return b.asUint8Array();
+    },
+  };
+}
+
+const LICENSING_NAMES = [
+  "encodeLicensingChallengeRequest", "decodeLicensingChallengeMessage", "encodeLicensingProof", "decodeLicensingProofMessage",
+  "decodeLicensingGrant", "validateLicensingGrant", "verifyLicensingGrantProviderSignature", "encodeUnsignedLicensingGrantForProviderSignature",
+  "extractWrappedContentKey", "signLicensingChallenge", "verifyLicensingProofSignature", "signLicensingGrant", "wrapLicensingContentKey",
+  "unwrapLicensingContentKey", "LICENSING_WRAPPED_CONTENT_KEY_SCHEME",
+];
+
 const SDK_NAMES = [
   "signModuleArtifact", "verifyModuleArtifact", "createSingleFileBundle", "DOMAIN_MODULE_PUBLICATION_V1", "DOMAIN_UPDATE_MANIFEST_V1",
   "DOMAIN_UPDATE_SIGNAL_V1", "buildSignatureStatement", "signUpdateStatement", "verifyUpdateStatement", "encodePluginManifest",
   "decodePluginManifest", "encryptBytesForRecipient", "decryptProtectedBytes", "decryptBytesFromEnvelope", "extractPublicationRecordCollection",
   "appendPublicationRecordCollection", "encodePublicationRecordCollection", "encodeEncRecord", "generateX25519Mlkem768Keypair",
-  "encodePublicKeyMaterial", "decodePublicKeyMaterial",
+  "encodePublicKeyMaterial", "decodePublicKeyMaterial", "encRecordAad",
 ];
 const CRYPTO_NAMES = [
   "sha256Bytes", "hkdfBytes", "aesGcmEncrypt", "ed25519PublicKey", "ed25519Sign", "ed25519Verify", "x25519PublicKey",
-  "x25519Mlkem768KeypairFromSeed", "x25519Mlkem768Encapsulate", "x25519Mlkem768Decapsulate", "getWasmWallet",
+  "x25519Mlkem768KeypairFromSeed", "x25519Mlkem768Encapsulate", "x25519Mlkem768Decapsulate", "getWasmWallet", "mldsa65PublicKey",
 ];
 
 function slots(input) {
@@ -278,8 +501,9 @@ function slots(input) {
 async function runInNode(go) {
   const keys = slots(INPUT);
   const host = nodeSdk.createNodeHost({ capabilities: ["wallet_sign"], walletSign: { get: ({ slotId }) => keys[slotId] } });
-  const sdk = { host };
+  const sdk = { host, ...makeLicensingFixtures(flatbuffers, SDS) };
   for (const name of SDK_NAMES) sdk[name] = nodeSdk[name];
+  for (const name of LICENSING_NAMES) sdk[name] = licensingSdk[name];
   for (const name of CRYPTO_NAMES) sdk[name] = wasmCrypto[name];
   for (const [name, value] of Object.entries(sdk)) assert.ok(value !== undefined, `Node SDK export ${name}`);
   return battery(sdk, INPUT, go);
@@ -295,6 +519,12 @@ import * as manifestExports from ${JSON.stringify(path.join(root, "src/manifest/
 // browser entry is not used: it reaches flatsql's Node-only runtime (a known, separate defect).
 const sdkExports = { ...bundleExports, ...transportExports, ...manifestExports };
 import * as wasmCrypto from ${JSON.stringify(path.join(root, "src/utils/wasmCrypto.js"))};
+import * as licensingSdk from ${JSON.stringify(path.join(root, "src/licensing/index.js"))};
+import * as flatbuffers from "flatbuffers";
+import * as LCHModule from "spacedatastandards.org/lib/js/LCH/main.js";
+import * as LGRModule from "spacedatastandards.org/lib/js/LGR/main.js";
+const makeLicensingFixtures = ${makeLicensingFixtures.toString()};
+const LICENSING_NAMES = ${JSON.stringify(LICENSING_NAMES)};
 import { createBrowserHost } from ${JSON.stringify(path.join(root, "src/host/browserHost.js"))};
 const SDK_NAMES = ${JSON.stringify(SDK_NAMES)};
 const CRYPTO_NAMES = ${JSON.stringify(CRYPTO_NAMES)};
@@ -303,8 +533,9 @@ window.exercise = async (input, go) => {
   const unhex = (text) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
   const keys = { publisher: unhex(input.devSeedHex), recipient: unhex(input.recipientSeedHex) };
   const host = createBrowserHost({ capabilities: ["wallet_sign"], wasmWallet: await wasmCrypto.getWasmWallet(), walletSign: { get: ({ slotId }) => keys[slotId] } });
-  const sdk = { host };
+  const sdk = { host, ...makeLicensingFixtures(flatbuffers, { ...LCHModule, ...LGRModule }) };
   for (const name of SDK_NAMES) sdk[name] = sdkExports[name];
+  for (const name of LICENSING_NAMES) sdk[name] = licensingSdk[name];
   for (const name of CRYPTO_NAMES) sdk[name] = wasmCrypto[name];
   const missing = Object.entries(sdk).filter(([, value]) => value === undefined).map(([name]) => name);
   if (missing.length) throw new Error("browser SDK is missing " + missing.join(", "));
@@ -394,8 +625,8 @@ try {
   const installedSds = JSON.parse(await readFile(path.join(root, "node_modules/spacedatastandards.org/package.json"), "utf8")).version;
   assert.equal(pkg.dependencies["hd-wallet-wasm"], "2.3.0", "package.json pins hd-wallet-wasm 2.3.0");
   assert.equal(installedWallet, "2.3.0", "hd-wallet-wasm 2.3.0 is installed");
-  assert.equal(pkg.dependencies["spacedatastandards.org"], "1.318.0", "package.json pins spacedatastandards.org 1.318.0");
-  assert.equal(installedSds, "1.318.0", "spacedatastandards.org 1.318.0 is installed");
+  assert.equal(pkg.dependencies["spacedatastandards.org"], "1.320.0", "package.json pins spacedatastandards.org 1.320.0");
+  assert.equal(installedSds, "1.320.0", "spacedatastandards.org 1.320.0 is installed");
   console.log(`deps: hd-wallet-wasm ${installedWallet}, spacedatastandards.org ${installedSds}, sdk ${pkg.version}`);
 
   // Go 1.26 helper.
@@ -445,6 +676,19 @@ try {
   const plain = Buffer.concat([decipher.update(unhex(nodeResult.ciphertextHex)), decipher.final()]);
   assert.equal(plain.toString("hex"), "0061736d0100000000050178010203", "Go's X-Wing secret + node:crypto open the SDK envelope");
   console.log(`PASS Go ${go.goVersion} crypto/hpke.MLKEM768X25519(): X-Wing shared secret byte-identical in both directions (SDK $ENC -> Go combiner + HPKE recipient; Go HPKE sender -> Node and Chromium decapsulation); node:crypto opens the SDK envelope with Go's secret`);
+
+  // Licensing $LGR wrapped content key, byte-for-byte: Go's X-Wing combiner + node:crypto HKDF-SHA256 /
+  // AES-256-GCM with the encRecordAad bytes (the rule licensing/core and client-decrypt implement) open it.
+  const grantSharedSecret = await wasmCrypto.x25519Mlkem768Decapsulate(seed, concat(unhex(nodeResult.lgrWrapEphemeralHex), unhex(nodeResult.lgrWrapKemCiphertextHex)));
+  const goGrant = runGo(goBin, concat(unhex(nodeResult.lgrWrapEphemeralHex), unhex(nodeResult.lgrWrapKemCiphertextHex)));
+  assert.equal(goGrant.xwingSharedSecret, hex(grantSharedSecret), "the $LGR wrap's X-Wing shared secret = Go's combiner");
+  const grantAesKey = Buffer.from(hkdfSync("sha256", unhex(goGrant.xwingSharedSecret), new Uint8Array(0), Buffer.from(nodeResult.lgrWrapContext), 32));
+  const grantDecipher = createDecipheriv("aes-256-gcm", grantAesKey, unhex(INPUT.nonceHex));
+  grantDecipher.setAAD(unhex(nodeResult.lgrWrapAadHex));
+  grantDecipher.setAuthTag(unhex(nodeResult.lgrWrapTagHex));
+  const kmfPlain = Buffer.concat([grantDecipher.update(unhex(nodeResult.lgrWrapCiphertextHex)), grantDecipher.final()]);
+  assert.ok(kmfPlain.includes(Buffer.from(INPUT.contentKeySeedHex, "hex")), "node:crypto opens the $LGR wrapped $KMF and it carries the 96 B content key");
+  console.log(`PASS licensing $LCH/$LPF/$LGR pure PQ in node and chromium; $LGR wrap opened by Go's X-Wing secret + node:crypto with encRecordAad (${nodeResult.lgrWrapAadHex.length / 2} B AAD)`);
 
   console.log(`\nPQC MODULE SDK E2E PASS in ${Date.now() - started} ms`);
 } finally {

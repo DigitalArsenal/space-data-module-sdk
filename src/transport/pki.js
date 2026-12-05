@@ -69,16 +69,26 @@ export class ProtectedDeliveryError extends Error {
 function refuseClassical(label, what) {
   return new ProtectedDeliveryError(
     "classical_delivery_refused",
-    `${label}: ${what} is classical X25519-only; space-data-module-sdk 0.14.0 delivers protected modules only under ${PROTECTED_DELIVERY_SCHEME} (hybrid X25519 + ML-KEM-768). Re-encrypt to the recipient's 1216-byte hybrid public key.`,
+    `${label}: ${what} is classical X25519-only; space-data-module-sdk delivers protected modules only under ${PROTECTED_DELIVERY_SCHEME} (hybrid X25519 + ML-KEM-768). Re-encrypt to the recipient's 1216-byte hybrid public key.`,
   );
 }
 
-// The ENC record is the GCM AAD, minus the AUTH_TAG it will carry: every
-// delivery parameter (key exchange, X25519 ephemeral key, ML-KEM ciphertext,
-// nonce, context, recipient key id, schema hash, root type, timestamp) is
-// authenticated alongside the ciphertext. encodeEncRecord() is deterministic
-// for a normalized record, so the decrypt path recomputes identical bytes.
-function encRecordAad(enc) {
+/**
+ * The AES-256-GCM additional authenticated data for an `$ENC` record: the
+ * record's own `encodeEncRecord()` bytes with AUTH_TAG removed. Every delivery
+ * parameter (key exchange, X25519 ephemeral key, ML-KEM ciphertext, nonce,
+ * context, recipient key id, schema hash, root type, timestamp) is therefore
+ * authenticated alongside the ciphertext.
+ *
+ * This is the ONE AAD rule for every `$ENC`-sealed payload: protected module
+ * delivery (`encryptBytesForRecipient` / `decryptProtectedBytes`) and the
+ * `$LGR` wrapped content key (`wrapLicensingContentKey` /
+ * `unwrapLicensingContentKey`). `licensing/core` (key_server.cpp),
+ * `licensing/client-decrypt` (client_decrypt.cpp) and sdn-js must build the
+ * same `$ENC` FlatBuffer (same field values, AUTH_TAG absent) to agree byte
+ * for byte; encodeEncRecord() is deterministic for a normalized record.
+ */
+export function encRecordAad(enc) {
   return encodeEncRecord({ ...enc, authTag: null });
 }
 
@@ -489,6 +499,21 @@ export async function decryptMarketplaceContentKeyWrap({
   return decodeContentKeyMaterial(keyMaterial);
 }
 
+/**
+ * Open AES-256-GCM `ciphertext` sealed under a hybrid `$ENC` record
+ * (X25519_MLKEM768 + HKDF_SHA256 + AES_256_GCM, AAD = {@link encRecordAad}).
+ * Classical X25519 records are refused (`classical_delivery_refused`).
+ */
+export async function decryptBytesWithEncRecord({
+  enc,
+  ciphertext,
+  recipientPrivateKey,
+  keyDecapsulation,
+  label = "decryptBytesWithEncRecord",
+} = {}) {
+  return decryptWithEncRecord(label, { enc, ciphertext, recipientPrivateKey, keyDecapsulation });
+}
+
 async function decryptWithEncRecord(label, { enc, ciphertext, recipientPrivateKey, keyDecapsulation }) {
   assertHybridEncRecord(label, enc);
   const sharedSecret = await resolveSharedSecret(label, {
@@ -526,12 +551,15 @@ export async function decryptProtectedBytes({
 }
 
 /**
- * Encrypt bytes to a recipient's 1216-byte hybrid X25519+ML-KEM-768 public
- * key under {@link PROTECTED_DELIVERY_SCHEME}. `encapsulationSeed` (64 B) and
- * `nonceStart` (12 B) make the output deterministic, for known-answer tests
- * only; production leaves them unset.
+ * Seal `plaintext` to a recipient's 1216-byte hybrid X25519+ML-KEM-768 public
+ * key and return the bare `{ enc, ciphertext }` pair: the hybrid `$ENC` record
+ * (AUTH_TAG set) and the AES-256-GCM ciphertext, AAD = {@link encRecordAad}.
+ * {@link encryptBytesForRecipient} frames this pair as a `$REC` trailer; the
+ * `$LGR` wrapped content key carries the same pair as
+ * WRAPPED_CONTENT_KEY_HEADER / WRAPPED_CONTENT_KEY_PAYLOAD. `encapsulationSeed`
+ * (64 B) and `nonceStart` (12 B) are for known-answer tests only.
  */
-export async function encryptBytesForRecipient({
+export async function encryptBytesToEncRecord({
   plaintext,
   recipientPublicKey,
   context = "space-data-module-sdk/package",
@@ -541,17 +569,15 @@ export async function encryptBytesForRecipient({
   encapsulationSeed = null,
   nonceStart = null,
   timestamp = null,
+  label = "encryptBytesToEncRecord",
 } = {}) {
   if (!recipientPublicKey) {
-    throw new Error("encryptBytesForRecipient requires recipientPublicKey.");
+    throw new Error(`${label} requires recipientPublicKey.`);
   }
-  const publicKey = normalizeRecipientPublicKey(
-    "encryptBytesForRecipient",
-    recipientPublicKey,
-  );
+  const publicKey = normalizeRecipientPublicKey(label, recipientPublicKey);
   const nonce = nonceStart ? toUint8Array(nonceStart) : await randomBytes(12);
   if (nonce.length !== 12) {
-    throw new Error("encryptBytesForRecipient nonceStart must be 12 bytes.");
+    throw new Error(`${label} nonceStart must be 12 bytes.`);
   }
   const encapsulation = await x25519Mlkem768Encapsulate(publicKey, encapsulationSeed);
   const aesKey = await deriveAesKey(encapsulation.sharedSecret, context);
@@ -577,7 +603,39 @@ export async function encryptBytesForRecipient({
     encRecordAad(enc),
   );
   enc.authTag = toUint8Array(tag);
-  const payloadBytes = toUint8Array(ciphertext);
+  return { enc, ciphertext: toUint8Array(ciphertext) };
+}
+
+/**
+ * Encrypt bytes to a recipient's 1216-byte hybrid X25519+ML-KEM-768 public
+ * key under {@link PROTECTED_DELIVERY_SCHEME}. `encapsulationSeed` (64 B) and
+ * `nonceStart` (12 B) make the output deterministic, for known-answer tests
+ * only; production leaves them unset.
+ */
+export async function encryptBytesForRecipient({
+  plaintext,
+  recipientPublicKey,
+  context = "space-data-module-sdk/package",
+  recipientKeyId = null,
+  schemaHash = null,
+  rootType = null,
+  encapsulationSeed = null,
+  nonceStart = null,
+  timestamp = null,
+} = {}) {
+  const { enc, ciphertext } = await encryptBytesToEncRecord({
+    plaintext,
+    recipientPublicKey,
+    context,
+    recipientKeyId,
+    schemaHash,
+    rootType,
+    encapsulationSeed,
+    nonceStart,
+    timestamp,
+    label: "encryptBytesForRecipient",
+  });
+  const payloadBytes = ciphertext;
   const recordCollectionBytes = encodePublicationRecordCollection({ enc });
   const protectedBlobBytes = appendPublicationRecordCollection(
     payloadBytes,
