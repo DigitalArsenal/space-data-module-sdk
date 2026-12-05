@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.15.0
+
+### Post-quantum licensing records (stack #1652); no classical fallback
+
+Breaking for every `$LCH` / `$LPF` / `$LGR` exchange: classical licensing material is refused by name.
+
+- **Requester keys**: `$LCH` / `$LPF` `REQUESTER_EPHEMERAL_PUBKEY` is the 1216-byte hybrid X25519 || ML-KEM-768
+  public key and `REQUESTER_SIGNING_PUBKEY` / `SIGNING_PUBKEY` the 1952-byte ML-DSA-65 key, checked when encoding
+  and when decoding. A 32-byte X25519 key is `classical_key_exchange_refused`; a 32-byte Ed25519 key is
+  `classical_signature_refused`.
+- **Signatures are pure ML-DSA-65** (FIPS 204, empty context, 3309 bytes): the `$LPF` proof over the provider's
+  `$LCH` response (`signLicensingChallenge`, `verifyLicensingProofSignature`) and the `$LGR` provider signature
+  over the grant with its signature zeroed (`signLicensingGrant`, `verifyLicensingGrantProviderSignature`, which
+  now verifies with hd-wallet-wasm 2.3.0 by default; `verify` remains an override). `GRANT_VERIFIER_PUBKEY` is
+  1952 bytes. 64-byte Ed25519 signatures and 32-byte verifier keys are `classical_signature_refused`.
+  `validateLicensingGrant` drops `grantVerifierPublicKeyLength`.
+- **Wrapped content key**: the `$LGR` `WRAPPED_CONTENT_KEY_HEADER` must be `$ENC` `X25519_MLKEM768` +
+  `HKDF_SHA256` + `AES_256_GCM` with a 32 B X25519 ephemeral key, 1088 B `KEM_CIPHERTEXT`, 12 B `NONCE_START`
+  and 16 B `AUTH_TAG`; `WRAPPED_CONTENT_KEY_PAYLOAD` is the GCM ciphertext of a `$KMF` frame carrying the 96-byte
+  `HybridX25519MlKem768Seed` content key, AAD = `encRecordAad(header)`. `wrapLicensingContentKey` /
+  `unwrapLicensingContentKey` implement it. `X25519` or `AES_256_CTR` headers are `classical_delivery_refused`.
+  The wrapping algorithm name is `x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec`.
+- **Transport**: `encRecordAad`, `encryptBytesToEncRecord` and `decryptBytesWithEncRecord` are exported: the
+  one `$ENC` AAD rule `licensing/core`, `licensing/client-decrypt` and sdn-js must reproduce byte for byte.
+- `$KMF` algorithm names cover every member, including `MlDsa65Seed` and `HybridX25519MlKem768Seed`
+  (`$KRF keyReferenceAlgorithm` carries the same names, SDS 1.320.0).
+- spacedatastandards.org 1.320.0.
+
 ## 0.14.0
 
 ### Post-quantum module signing and delivery (stack #1628); no classical fallback

@@ -111,7 +111,7 @@ test("marketplace grants require a provider signature over the unsigned LGR byte
     encryptedHash: new Uint8Array(32).fill(0x42),
     contentKeyId: "dataset:celestrak:full-catalog:2026-05-05",
     recipientKeyId: "member-alpha-key",
-    providerSignature: new Uint8Array(64),
+    providerSignature: new Uint8Array(3309),
   }));
   const unsignedGrantBytes = encodeUnsignedLicensingGrantForProviderSignature(unsignedGrant);
   const signedGrant = validateLicensingGrant(
@@ -130,23 +130,23 @@ test("marketplace grants require a provider signature over the unsigned LGR byte
         encryptedHash: new Uint8Array(32).fill(0x42),
         contentKeyId: "dataset:celestrak:full-catalog:2026-05-05",
         recipientKeyId: "member-alpha-key",
-        providerSignature: mockProviderSignature(unsignedGrantBytes),
+        providerSignature: mockGrantSignature(unsignedGrantBytes),
       }),
     ),
   );
 
   const verified = await verifyLicensingGrantProviderSignature(signedGrant, {
     verify: async (publicKey, payload, signature) =>
-      Buffer.from(publicKey).equals(Buffer.from(new Uint8Array(32).fill(5))) &&
+      Buffer.from(publicKey).equals(Buffer.from(new Uint8Array(1952).fill(5))) &&
       Buffer.from(payload).equals(Buffer.from(unsignedGrantBytes)) &&
-      Buffer.from(signature).equals(Buffer.from(mockProviderSignature(unsignedGrantBytes))),
+      Buffer.from(signature).equals(Buffer.from(mockGrantSignature(unsignedGrantBytes))),
   });
   assert.equal(verified, signedGrant);
 
   await assert.rejects(
     () =>
       verifyLicensingGrantProviderSignature(
-        { ...signedGrant, providerSignature: new Uint8Array(64).fill(8) },
+        { ...signedGrant, providerSignature: new Uint8Array(3309).fill(8) },
         { verify: async () => false },
       ),
     /provider signature verification failed/i,
@@ -880,11 +880,11 @@ function encodeGrantResponse(options) {
   const moduleDescriptorOffset = createModuleDescriptorOffset(builder, options);
   const wrappedContentKeyHeaderOffset = createWrappedContentKeyHeaderOffset(builder, options);
   const wrappedContentKeyPayloadOffset = createWrappedContentKeyPayloadOffset(builder, options);
-  const verifierPubkeyOffset = LGR.createGrantVerifierPubkeyVector(builder, new Uint8Array(32).fill(5));
+  const verifierPubkeyOffset = LGR.createGrantVerifierPubkeyVector(builder, new Uint8Array(1952).fill(5));
   const providerSignatureOffset =
     options.providerSignature === null
       ? 0
-      : LGR.createProviderSignatureVector(builder, options.providerSignature ?? new Uint8Array(64).fill(9));
+      : LGR.createProviderSignatureVector(builder, options.providerSignature ?? new Uint8Array(3309).fill(9));
 
   LGR.startLGR(builder);
   LGR.addMessageType(builder, licensingGrantMessageType.Granted);
@@ -948,12 +948,15 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
   const recipientKeyIdOffset = ENC.createRecipientKeyIdVector(builder, textEncoder.encode(options.recipientKeyId));
   const contextOffset = builder.createString(`license-grant:${options.moduleId}:${options.moduleVersion}`);
   const rootTypeOffset = builder.createString("$KMF");
+  // Hybrid X25519 + ML-KEM-768 wrap (stack#1652): 1088 B KEM ciphertext, 16 B GCM tag.
+  const kemCiphertextOffset = ENC.createKemCiphertextVector(builder, new Uint8Array(1088).fill(0x33));
+  const authTagOffset = ENC.createAuthTagVector(builder, new Uint8Array(16).fill(0x44));
 
   return ENC.createENC(
     builder,
     1,
-    KeyExchange.X25519,
-    SymmetricAlgo.AES_256_CTR,
+    KeyExchange.X25519_MLKEM768,
+    SymmetricAlgo.AES_256_GCM,
     KDF.HKDF_SHA256,
     ephemeralPublicKeyOffset,
     nonceStartOffset,
@@ -962,6 +965,8 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
     0,
     rootTypeOffset,
     options.expiresAtMs,
+    kemCiphertextOffset,
+    authTagOffset,
   );
 }
 
@@ -981,6 +986,13 @@ function createWrappedContentKeyPayloadOffset(builder, options) {
   );
   KMF.finishKMFBuffer(kmfBuilder, kmfOffset);
   return LGR.createWrappedContentKeyPayloadVector(builder, kmfBuilder.asUint8Array());
+}
+
+// A 3309-byte stand-in for a pure ML-DSA-65 $LGR provider signature.
+function mockGrantSignature(unsignedGrantBytes) {
+  const signature = new Uint8Array(3309);
+  signature.set(unsignedGrantBytes.subarray(0, Math.min(unsignedGrantBytes.length, signature.length)));
+  return signature;
 }
 
 function mockProviderSignature(unsignedGrantBytes) {

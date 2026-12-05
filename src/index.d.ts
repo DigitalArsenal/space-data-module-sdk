@@ -3591,6 +3591,16 @@ export function inspectModule(source: Uint8Array | ArrayBuffer | WebAssembly.Mod
 }>;
 
 // --- Licensing ---
+// Post-quantum only (spacedatanetwork-stack#1652): 1216 B hybrid
+// X25519||ML-KEM-768 requester encryption key, 1952 B ML-DSA-65 signing /
+// verifier keys, 3309 B pure ML-DSA-65 signatures, $LGR wrapped content key
+// under X25519_MLKEM768 + HKDF_SHA256 + AES_256_GCM. Classical sizes refused.
+
+export const LICENSING_SIGNING_PUBLIC_KEY_LENGTH: 1952;
+export const LICENSING_SIGNATURE_LENGTH: 3309;
+export const LICENSING_ENCRYPTION_PUBLIC_KEY_LENGTH: 1216;
+export const LICENSING_CONTENT_KEY_LENGTH: 96;
+export const LICENSING_WRAPPED_CONTENT_KEY_SCHEME: "x25519-mlkem768-hkdf-sha256-aes-256-gcm-rec";
 
 export class LicensingProtocolError extends Error {
   code: string;
@@ -3663,7 +3673,25 @@ export interface LicensingWrappedContentKeyHeader {
   context?: string;
   schemaHash: Uint8Array;
   rootType?: string;
+  /** ML-KEM-768 ciphertext, 1088 bytes. */
+  kemCiphertext: Uint8Array;
+  /** AES-256-GCM tag, 16 bytes. */
+  authTag: Uint8Array;
   timestamp?: number;
+}
+
+export interface LicensingKeyMaterial {
+  keyId?: string;
+  role: number;
+  roleName: string;
+  algorithm: number;
+  algorithmName: string;
+  encoding: number;
+  encodingName: string;
+  /** The 96-byte HybridX25519MlKem768Seed content key. */
+  keyBytes: Uint8Array;
+  version: number;
+  expiresAtMs: number;
 }
 
 export interface LicensingWrappedContentKey {
@@ -3681,6 +3709,7 @@ export interface LicensingWrappedContentKey {
   iv: Uint8Array;
   ciphertext: Uint8Array;
   tag: Uint8Array;
+  kemCiphertext: Uint8Array;
   expiresAtMs: number;
   recipientPublicKey: Uint8Array;
   ephemeralPublicKey: Uint8Array;
@@ -3768,7 +3797,6 @@ export function validateLicensingGrant(
     moduleVersion?: string;
     expectedDomain?: string;
     requestedTimeoutMs?: number;
-    grantVerifierPublicKeyLength?: number;
   },
 ): LicensingGrantMessage;
 
@@ -3778,15 +3806,65 @@ export function encodeUnsignedLicensingGrantForProviderSignature(
 
 export function verifyLicensingGrantProviderSignature(
   grant: LicensingGrantMessage,
-  options: {
+  options?: {
     requestedAtMs?: number;
-    verify(
+    /** Overrides the default hd-wallet-wasm pure ML-DSA-65 verifier. */
+    verify?(
       publicKey: Uint8Array,
       payload: Uint8Array,
       signature: Uint8Array,
     ): boolean | Promise<boolean>;
   },
 ): Promise<LicensingGrantMessage>;
+
+export function signLicensingGrant(
+  grantBytes: Uint8Array | ArrayBuffer | ArrayBufferView,
+  options: {
+    /** 32-byte ML-DSA-65 seed. */
+    signingSeed?: Uint8Array;
+    sign?(message: Uint8Array): Uint8Array | Promise<Uint8Array>;
+  },
+): Promise<Uint8Array>;
+
+export function signLicensingChallenge(options: {
+  challengeBytes: Uint8Array | ArrayBuffer | ArrayBufferView;
+  /** 32-byte ML-DSA-65 seed. */
+  signingSeed?: Uint8Array;
+  sign?(message: Uint8Array): Uint8Array | Promise<Uint8Array>;
+}): Promise<Uint8Array>;
+
+export function verifyLicensingProofSignature(
+  proof: LicensingProofMessage,
+  options: { challengeBytes: Uint8Array | ArrayBuffer | ArrayBufferView },
+): Promise<LicensingProofMessage>;
+
+export function wrapLicensingContentKey(options: {
+  /** 96-byte HybridX25519MlKem768Seed content key. */
+  contentKey: Uint8Array;
+  contentKeyId?: string;
+  /** 1216-byte hybrid X25519 || ML-KEM-768 public key. */
+  recipientPublicKey: Uint8Array;
+  context: string;
+  recipientKeyId?: Uint8Array | null;
+  expiresAtMs?: number;
+  timestamp?: number | null;
+  encapsulationSeed?: Uint8Array | null;
+  nonceStart?: Uint8Array | null;
+}): Promise<{ header: Record<string, unknown>; encryptedPayload: Uint8Array }>;
+
+export function unwrapLicensingContentKey(
+  grant: LicensingGrantMessage,
+  options: {
+    /** 96-byte hybrid seed. */
+    recipientPrivateKey?: Uint8Array;
+    keyDecapsulation?(input: {
+      keyExchange: "X25519_MLKEM768";
+      x25519EphemeralPublicKey: Uint8Array;
+      kemCiphertext: Uint8Array;
+      context: string;
+    }): Uint8Array | Promise<Uint8Array>;
+  },
+): Promise<LicensingKeyMaterial>;
 
 export function encodeUnsignedFieldStreamPolicyForProviderSignature(
   policy: unknown,

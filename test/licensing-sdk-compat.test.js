@@ -36,8 +36,8 @@ test("SDK challenge request bytes match the canonical sdn-js LCH builder layout"
     moduleVersion: "0.5.22",
     requesterPeerId: "requester-peer-id",
     requesterXpub: "xpub-requester",
-    requesterSigningPublicKey: new Uint8Array(32).fill(6),
-    requesterEphemeralPublicKey: new Uint8Array(32).fill(8),
+    requesterSigningPublicKey: new Uint8Array(1952).fill(6),
+    requesterEphemeralPublicKey: new Uint8Array(1216).fill(8),
     requesterDomain: "app.example.com",
     requestedTimeoutMs: 300_000,
     requestedAtMs: 1_700_000_000_000,
@@ -59,12 +59,12 @@ test("SDK proof bytes match the canonical sdn-js LPF builder layout", () => {
     requesterXpub: "xpub-requester",
     requesterDomain: "app.example.com",
     requestedTimeoutMs: 300_000,
-    requesterEphemeralPublicKey: new Uint8Array(32).fill(8),
+    requesterEphemeralPublicKey: new Uint8Array(1216).fill(8),
     challengeNonce: new Uint8Array([1, 2, 3, 4]),
     challengeExpiresAtMs: 1_700_000_900_000,
     providerPeerId: "provider-peer-id",
-    signature: new Uint8Array([0xaa, 0xbb, 0xcc]),
-    requesterSigningPublicKey: new Uint8Array(32).fill(6),
+    signature: new Uint8Array(3309).fill(0xaa),
+    requesterSigningPublicKey: new Uint8Array(1952).fill(6),
     timestampMs: 1_700_000_123_456,
   };
 
@@ -201,8 +201,8 @@ function encodeCanonicalGrantResponse(options) {
   const moduleDescriptorOffset = createModuleDescriptorOffset(builder, options.contentHash);
   const wrappedContentKeyHeaderOffset = createWrappedContentKeyHeaderOffset(builder, options);
   const wrappedContentKeyPayloadOffset = createWrappedContentKeyPayloadOffset(builder, options);
-  const verifierPubkeyOffset = LGR.createGrantVerifierPubkeyVector(builder, new Uint8Array(32).fill(5));
-  const providerSignatureOffset = LGR.createProviderSignatureVector(builder, new Uint8Array([9, 9, 9]));
+  const verifierPubkeyOffset = LGR.createGrantVerifierPubkeyVector(builder, new Uint8Array(1952).fill(5));
+  const providerSignatureOffset = LGR.createProviderSignatureVector(builder, options.providerSignature ?? new Uint8Array(3309).fill(9));
 
   LGR.startLGR(builder);
   LGR.addMessageType(builder, licensingGrantMessageType.Granted);
@@ -280,12 +280,15 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
     `license-grant:${options.moduleId}:${options.moduleVersion ?? "latest"}`,
   );
   const rootTypeOffset = builder.createString("$KMF");
+  // Hybrid X25519 + ML-KEM-768 wrap (stack#1652): 1088 B KEM ciphertext, 16 B GCM tag.
+  const kemCiphertextOffset = ENC.createKemCiphertextVector(builder, new Uint8Array(1088).fill(0x33));
+  const authTagOffset = ENC.createAuthTagVector(builder, new Uint8Array(16).fill(0x44));
 
   return ENC.createENC(
     builder,
     1,
-    KeyExchange.X25519,
-    SymmetricAlgo.AES_256_CTR,
+    KeyExchange.X25519_MLKEM768,
+    SymmetricAlgo.AES_256_GCM,
     KDF.HKDF_SHA256,
     ephemeralPublicKeyOffset,
     nonceStartOffset,
@@ -294,6 +297,8 @@ function createWrappedContentKeyHeaderOffset(builder, options) {
     0,
     rootTypeOffset,
     options.expiresAtMs,
+    kemCiphertextOffset,
+    authTagOffset,
   );
 }
 
