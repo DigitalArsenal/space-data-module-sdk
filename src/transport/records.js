@@ -518,6 +518,18 @@ function normalizeKdf(value) {
 }
 
 function encTableFromObject(record = {}) {
+  const recipientKeyId = normalizeByteField(record.recipientKeyId);
+  if (recipientKeyId && recipientKeyId.length > 32) {
+    throw new RangeError(
+      `ENC recipientKeyId must be at most 32 bytes (got ${recipientKeyId.length}); pass a key hash/fingerprint such as SHA-256(publicKey).`,
+    );
+  }
+  const schemaHash = normalizeByteField(record.schemaHash);
+  if (schemaHash && schemaHash.length > 32) {
+    throw new RangeError(
+      `ENC schemaHash must be at most 32 bytes (got ${schemaHash.length}).`,
+    );
+  }
   return new ENCT(
     Number(record.version ?? 1),
     normalizeKeyExchange(record.keyExchange),
@@ -525,9 +537,9 @@ function encTableFromObject(record = {}) {
     normalizeKdf(record.keyDerivation),
     Array.from(toUint8Array(record.ephemeralPublicKey)),
     Array.from(toUint8Array(record.nonceStart)),
-    Array.from(normalizeByteField(record.recipientKeyId) ?? []),
+    Array.from(recipientKeyId ?? []),
     normalizeStringField(record.context),
-    Array.from(normalizeByteField(record.schemaHash) ?? []),
+    Array.from(schemaHash ?? []),
     normalizeStringField(record.rootType),
     BigInt(record.timestamp ?? 0),
     Array.from(normalizeByteField(record.kemCiphertext) ?? []),

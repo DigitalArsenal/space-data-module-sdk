@@ -210,6 +210,7 @@ async function battery(sdk, input, go) {
   await refused(sdk.decryptProtectedBytes({ protectedBytes: reseal({ ...parsed.enc, rootType: "WAZM" }), recipientPrivateKey: recipient.seed }), "tampered $ENC metadata (AAD) is refused");
   const stranger = await sdk.generateX25519Mlkem768Keypair();
   await refused(sdk.decryptProtectedBytes({ protectedBytes, recipientPrivateKey: stranger.privateKey }), "another recipient cannot open it");
+  await refused(sdk.encryptBytesForRecipient({ plaintext: wasm, recipientPublicKey: recipient.publicKey, recipientKeyId: recipient.publicKey }), "an oversized (>32 B) recipientKeyId is refused before encoding");
 
   // Classical X25519-only delivery: refused by name, as an envelope, a recipient key, a private key and a $KMF key.
   const x25519Private = unhex(input.x25519PrivateHex);
