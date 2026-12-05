@@ -46,7 +46,7 @@
 //    included), classical X25519/AES_256_CTR wrapped keys.
 //
 // No network. Fails closed when Go 1.26, the headless shell or
-// hd-wallet-wasm 2.3.0 is missing.
+// hd-wallet-wasm 2.4.0 is missing.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -623,8 +623,8 @@ try {
   const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const installedWallet = JSON.parse(await readFile(path.join(root, "node_modules/hd-wallet-wasm/package.json"), "utf8")).version;
   const installedSds = JSON.parse(await readFile(path.join(root, "node_modules/spacedatastandards.org/package.json"), "utf8")).version;
-  assert.equal(pkg.dependencies["hd-wallet-wasm"], "2.3.0", "package.json pins hd-wallet-wasm 2.3.0");
-  assert.equal(installedWallet, "2.3.0", "hd-wallet-wasm 2.3.0 is installed");
+  assert.equal(pkg.dependencies["hd-wallet-wasm"], "2.4.0", "package.json pins hd-wallet-wasm 2.4.0");
+  assert.equal(installedWallet, "2.4.0", "hd-wallet-wasm 2.4.0 is installed");
   assert.equal(pkg.dependencies["spacedatastandards.org"], "1.320.0", "package.json pins spacedatastandards.org 1.320.0");
   assert.equal(installedSds, "1.320.0", "spacedatastandards.org 1.320.0 is installed");
   console.log(`deps: hd-wallet-wasm ${installedWallet}, spacedatastandards.org ${installedSds}, sdk ${pkg.version}`);

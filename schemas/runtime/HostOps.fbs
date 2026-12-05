@@ -210,7 +210,10 @@ enum cryptoAlgorithm : ubyte {
   Sha256,
   Sha512,
   Aes256Gcm,
-  HkdfSha256
+  HkdfSha256,
+  /// Pure ML-DSA-65 (FIPS 204, empty context, deterministic): keyslot.sign over a 32-byte seed slot, 3309-byte
+  /// signature. Ordinal 9, as licensing/core and the Go node's modulert already send and read it.
+  MlDsa65
 }
 /// Every crypto operation's parameters. Raw in, by operation: "data", "key", "private_key", "public_key", "signature",
 /// "nonce", "aad", "ikm", "salt", "info", "envelope"; raw out: "data" (a hash, signature, plaintext, ciphertext with

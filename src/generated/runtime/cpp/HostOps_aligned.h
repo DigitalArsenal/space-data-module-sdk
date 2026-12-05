@@ -86,6 +86,7 @@ enum cryptoAlgorithm : uint8_t {
   cryptoAlgorithm_Sha512 = 6,
   cryptoAlgorithm_Aes256Gcm = 7,
   cryptoAlgorithm_HkdfSha256 = 8,
+  cryptoAlgorithm_MlDsa65 = 9,
 };
 
 struct BoolValue {

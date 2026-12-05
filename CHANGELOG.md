@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.15.1
+
+### Fixes from the spaceaware.io post-quantum shadow rehearsal (stack #1652)
+
+- **Bundles that never call ML-DSA no longer carry hd-wallet-wasm.** `utils/wasmCrypto.js` built its ML-DSA
+  helpers with module-scope calls (`const MLDSA65 = mlDsa(65)`) and exported property reads of them. Bundlers
+  cannot prove those side-effect free, so every bundle that reached the module (OrbPro's SDN delivery compile
+  worker among them) kept the wallet loader and its embedded wasm. The helpers are now plain functions and
+  arrow-function exports, so esbuild and Rollup drop the wallet when nothing calls them. Same API, same bytes.
+  OrbPro's `sdkWasmCryptoPureForDeliveryWorkerPlugin` (OrbPro#233) throws when it finds no module-scope
+  `mlDsa()` call, so remove it when moving to 0.15.1.
+- **`keyslot.sign` takes ML-DSA-65 on the typed path.** HostOps `cryptoAlgorithm` gains `MlDsa65` (ordinal 9,
+  appended, so the existing ordinals keep their values). It is the value licensing/core sends for its grant
+  slot, and the Go node's modulert already reads it. The typed dispatch maps it to `"ml-dsa-65"`. An ordinal
+  the SDK cannot name now fails with `unsupported`, as it does in the Go node. Before this change it was
+  silently signed with the host default (ed25519). Bindings and the host worker bundles are regenerated.
+- hd-wallet-wasm 2.4.0.
+- `test/support/dev-module-signing-keypair.json` is unchanged: it has been the ML-DSA-65 `sdm-dev-test-pqc-2026`
+  key since 0.14.0. The Ed25519 `sdm-dev-test-2026` key the rehearsal found came from a checkout pinned before
+  0.14.0.
+
 ## 0.15.0
 
 ### Post-quantum licensing records (stack #1652); no classical fallback

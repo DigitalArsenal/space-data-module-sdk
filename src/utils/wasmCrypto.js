@@ -215,47 +215,49 @@ async function pqc() {
   return wallet.pqc;
 }
 
-function mlDsa(level) {
-  return {
-    publicKey: async (seed) =>
-      new Uint8Array((await pqc()).mlDsa.keygen(level, exactLength(toUint8Array(seed), ML_DSA_SEED_SIZE, `ML-DSA-${level} seed`))),
-    // Deterministic signing (FIPS 204 rnd = 0^32): one seed and one message
-    // always give the same bytes in every runtime.
-    sign: async (message, seed) =>
-      new Uint8Array(
-        (await pqc()).mlDsa.sign(
-          level,
-          exactLength(toUint8Array(seed), ML_DSA_SEED_SIZE, `ML-DSA-${level} seed`),
-          toUint8Array(message),
-          { deterministic: true },
-        ),
-      ),
-    verify: async (message, signature, publicKey) => {
-      try {
-        return Boolean(
-          (await pqc()).mlDsa.verify(level, toUint8Array(publicKey), toUint8Array(message), toUint8Array(signature)),
-        );
-      } catch {
-        return false;
-      }
-    },
-  };
+// Plain function declarations and arrow-function exports only: nothing here
+// runs at module scope, so bundlers (esbuild, Rollup) drop hd-wallet-wasm from
+// bundles that never call ML-DSA, such as OrbPro's SDN delivery compile
+// worker (stack#1652). Do not reintroduce module-scope calls in this file.
+async function mlDsaPublicKey(level, seed) {
+  return new Uint8Array((await pqc()).mlDsa.keygen(level, exactLength(toUint8Array(seed), ML_DSA_SEED_SIZE, `ML-DSA-${level} seed`)));
 }
 
-const MLDSA65 = mlDsa(65);
-const MLDSA87 = mlDsa(87);
+// Deterministic signing (FIPS 204 rnd = 0^32): one seed and one message
+// always give the same bytes in every runtime.
+async function mlDsaSign(level, message, seed) {
+  return new Uint8Array(
+    (await pqc()).mlDsa.sign(
+      level,
+      exactLength(toUint8Array(seed), ML_DSA_SEED_SIZE, `ML-DSA-${level} seed`),
+      toUint8Array(message),
+      { deterministic: true },
+    ),
+  );
+}
+
+async function mlDsaVerify(level, message, signature, publicKey) {
+  try {
+    return Boolean(
+      (await pqc()).mlDsa.verify(level, toUint8Array(publicKey), toUint8Array(message), toUint8Array(signature)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** ML-DSA-65 verification key (1952 B) from a 32-byte seed. */
-export const mldsa65PublicKey = MLDSA65.publicKey;
+export const mldsa65PublicKey = (seed) => mlDsaPublicKey(65, seed);
 /** Pure ML-DSA-65 signature (3309 B), deterministic, empty context. */
-export const mldsa65Sign = MLDSA65.sign;
+export const mldsa65Sign = (message, seed) => mlDsaSign(65, message, seed);
 /** Whether `signature` is a pure ML-DSA-65 signature over `message` for `publicKey`. */
-export const mldsa65Verify = MLDSA65.verify;
+export const mldsa65Verify = (message, signature, publicKey) => mlDsaVerify(65, message, signature, publicKey);
 /** ML-DSA-87 verification key (2592 B) from a 32-byte seed. */
-export const mldsa87PublicKey = MLDSA87.publicKey;
+export const mldsa87PublicKey = (seed) => mlDsaPublicKey(87, seed);
 /** Pure ML-DSA-87 signature (4627 B), deterministic, empty context. */
-export const mldsa87Sign = MLDSA87.sign;
-export const mldsa87Verify = MLDSA87.verify;
+export const mldsa87Sign = (message, seed) => mlDsaSign(87, message, seed);
+/** Whether `signature` is a pure ML-DSA-87 signature over `message` for `publicKey`. */
+export const mldsa87Verify = (message, signature, publicKey) => mlDsaVerify(87, message, signature, publicKey);
 
 /** SLH-DSA-SHA2-256s verification key (64 B) from a 96-byte seed. */
 export async function slhDsaSha2256sPublicKey(seed) {
