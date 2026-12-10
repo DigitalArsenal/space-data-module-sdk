@@ -11,3 +11,13 @@ artifacts/
 !.claude/skills/**
 __pycache__/
 *.pyc
+bindings/cpp/build/
+bindings/dotnet/*/bin/
+bindings/dotnet/*/obj/
+bindings/java/build/
+bindings/java/target/
+bindings/matlab/build/
+bindings/python/build/
+bindings/python/dist/
+bindings/python/*.egg-info/
+bindings/python/src/space_data_module_native/_libs/

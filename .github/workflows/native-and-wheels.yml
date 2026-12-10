@@ -1,0 +1,140 @@
+name: Native C++17 Packages, Python Wheels, and Language Bindings
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bindings/**"
+      - ".github/workflows/native-and-wheels.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "bindings/**"
+      - ".github/workflows/native-and-wheels.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-and-python-wheels:
+    name: Native C++17 + Python Wheel (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            cmake_args: ""
+            lib_rel: lib/libsdm_native.so
+            wheel_plat: linux_x86_64
+            can_run_native: true
+          - target: windows-x64
+            os: windows-2022
+            cmake_args: "-A x64"
+            lib_rel: bin/sdm_native.dll
+            wheel_plat: win_amd64
+            can_run_native: true
+          - target: macos-arm64
+            os: macos-14
+            cmake_args: "-DCMAKE_OSX_ARCHITECTURES=arm64"
+            lib_rel: lib/libsdm_native.dylib
+            wheel_plat: macosx_14_0_arm64
+            can_run_native: true
+          - target: macos-x86_64
+            os: macos-14
+            cmake_args: "-DCMAKE_OSX_ARCHITECTURES=x86_64"
+            lib_rel: lib/libsdm_native.dylib
+            wheel_plat: macosx_13_0_x86_64
+            can_run_native: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure and build libsdm_native (${{ matrix.target }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S bindings/cpp -B build-native-${{ matrix.target }} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/dist/native-${{ matrix.target }}" \
+            ${{ matrix.cmake_args }}
+          cmake --build build-native-${{ matrix.target }} --config Release --parallel
+          cmake --install build-native-${{ matrix.target }} --config Release
+
+      - name: Package native C++17 SDK archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/archives
+          if [[ "${{ matrix.target }}" == windows-* ]]; then
+            powershell -Command "Compress-Archive -Path dist/native-${{ matrix.target }}/* -DestinationPath dist/archives/libsdm_native-${{ matrix.target }}.zip"
+          else
+            tar -czf "dist/archives/libsdm_native-${{ matrix.target }}.tar.gz" -C "dist/native-${{ matrix.target }}" .
+          fi
+
+      - name: Build platform Python wheel (${{ matrix.wheel_plat }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip build setuptools wheel
+          LIB_FILE="$PWD/dist/native-${{ matrix.target }}/${{ matrix.lib_rel }}"
+          test -f "$LIB_FILE"
+          export SDM_NATIVE_LIB_PATH="$LIB_FILE"
+          export SDM_WHEEL_PLAT_NAME="${{ matrix.wheel_plat }}"
+          mkdir -p dist/wheels
+          python -m pip wheel bindings/python --no-build-isolation --wheel-dir dist/wheels
+          ls -la dist/wheels
+
+      - name: Verify installed wheel import on native target
+        if: matrix.can_run_native
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --force-reinstall dist/wheels/*.whl
+          python -c "import space_data_module_native as sdm; rt = sdm.SdmRuntime(); m = rt.manifest(); assert m.plugin_id == 'com.digitalarsenal.sdm.native' and m.method_count == 5; rt.close(); print('WHEEL SMOKE PASS:', m.plugin_id, m.version)"
+
+      - name: Upload native package and Python wheel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdm-native-and-wheel-${{ matrix.target }}
+          path: |
+            dist/archives/*
+            dist/wheels/*.whl
+
+  multi-language-parity-e2e:
+    name: Multi-Language Parity E2E (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: npm ci
+      - run: node bindings/test-bindings.e2e.mjs
