@@ -12,6 +12,7 @@ artifacts/
 __pycache__/
 *.pyc
 bindings/cpp/build/
+bindings/fsw/build/
 bindings/dotnet/*/bin/
 bindings/dotnet/*/obj/
 bindings/java/build/
