@@ -1013,17 +1013,13 @@ test("trigger descriptor sentinel cannot collide with or route a declared output
 
 test("explicit trigger type validation is all-or-nothing across fanout bindings", async () => {
   const triggerArtifact = await signedEmptyArtifact("4c", "trigger-fanout-test");
-  const makeTarget = (pluginId, schemaName, fileIdentifier) => {
+  const makeTarget = (pluginId, portId, typeSets) => {
     const base = makeDependency({
       pluginId,
       methods: [
         {
           methodId: "run",
-          inputPorts: [
-            port("start", {
-              typeSets: [dualTypeSet("start", schemaName, fileIdentifier)],
-            }),
-          ],
+          inputPorts: [port(portId, { typeSets })],
           outputPorts: [],
           maxBatch: 1,
           drainPolicy: "single-shot",
@@ -1037,8 +1033,19 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
       publisherRecord: triggerArtifact.publisher,
     };
   };
-  const first = makeTarget("test.trigger-fanout-first", "FanoutA.fbs", "FNOA");
-  const second = makeTarget("test.trigger-fanout-second", "FanoutB.fbs", "FNOB");
+  // Same canonical SDS identity (legal fan-out), but only target-0 accepts
+  // aligned-binary while target-1 is canonical-only: an aligned-binary trigger
+  // frame matches target-0 and must be rejected atomically (-53) by target-1
+  // without partially enqueuing target-0.
+  const dualSet = dualTypeSet("start_a", "FanoutA.fbs", "FNOA");
+  const canonicalOnlySet = {
+    setId: "start_b",
+    allowedTypes: [
+      dualSet.allowedTypes.find((typeRef) => typeRef.wireFormat === "flatbuffer"),
+    ],
+  };
+  const first = makeTarget("test.trigger-fanout-first", "start_a", [dualSet]);
+  const second = makeTarget("test.trigger-fanout-second", "start_b", [canonicalOnlySet]);
   const flow = {
     programId: "test.trigger-fanout-flow",
     name: "Trigger fanout flow",
@@ -1060,8 +1067,8 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
     edges: [],
     triggers: [{ triggerId: "startup", kind: "startup" }],
     triggerBindings: [
-      { triggerId: "startup", targetNodeId: "target-0", targetPortId: "start" },
-      { triggerId: "startup", targetNodeId: "target-1", targetPortId: "start" },
+      { triggerId: "startup", targetNodeId: "target-0", targetPortId: "start_a" },
+      { triggerId: "startup", targetNodeId: "target-1", targetPortId: "start_b" },
     ],
     requiredPlugins: [first.pluginId, second.pluginId],
   };
@@ -1071,17 +1078,19 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
     catalog: catalogForManifests(first.manifest, second.manifest),
   });
   const host = await createFlowRuntimeHost({ wasmSource: result.wasmBytes });
-  const firstCanonical = first.manifest.methods[0].inputPorts[0]
-    .acceptedTypeSets[0].allowedTypes.find(
-      (typeRef) => typeRef.wireFormat === "flatbuffer",
-    );
+  const firstAligned = dualSet.allowedTypes.find(
+    (typeRef) => typeRef.wireFormat === "aligned-binary",
+  );
+  const firstCanonical = dualSet.allowedTypes.find(
+    (typeRef) => typeRef.wireFormat === "flatbuffer",
+  );
 
   assert.throws(
     () =>
       host.enqueueTriggerFrame(0, {
-        portId: "start",
-        bytes: new TextEncoder().encode("must-not-partially-enqueue"),
-        typeRef: firstCanonical,
+        portId: "start_a",
+        bytes: new Uint8Array(firstAligned.byteLength),
+        typeRef: firstAligned,
       }),
     /Flow runtime rejected trigger frame \(-53\)/,
   );
@@ -1089,9 +1098,19 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
   assert.equal(host.getNodeState(1).queuedFrames, 0);
   assert.equal(host.getIngressState(0).totalReceived, 0n);
   assert.equal(host.getRoutingState().rejectedFrames, 1n);
+
+  assert.doesNotThrow(() =>
+    host.enqueueTriggerFrame(0, {
+      portId: "start_a",
+      bytes: new TextEncoder().encode("canonical-accepted-by-both"),
+      typeRef: firstCanonical,
+    }),
+  );
+  assert.equal(host.getNodeState(0).queuedFrames, 1);
+  assert.equal(host.getNodeState(1).queuedFrames, 1);
 });
 
-test("non-empty untyped trigger fanout rejects incompatible SDS identities atomically", async () => {
+test("trigger fanout rejects incompatible SDS identities at check and compile time", async () => {
   const triggerArtifact = await signedEmptyArtifact("4d", "untyped-trigger-fanout-test");
   const makeTarget = (pluginId, schemaName, fileIdentifier) => {
     const base = makeDependency({
@@ -1143,31 +1162,24 @@ test("non-empty untyped trigger fanout rejects incompatible SDS identities atomi
     ],
     requiredPlugins: [first.pluginId, second.pluginId],
   };
-  const result = await compileFlowProgram({
+  const check = checkFlowProgram({
     flow,
     dependencies: dependencyMap(first, second),
-    catalog: catalogForManifests(first.manifest, second.manifest),
   });
-  const host = await createFlowRuntimeHost({ wasmSource: result.wasmBytes });
-
-  assert.throws(
-    () => host.enqueueTriggerFrame(0, {
-      portId: "start",
-      bytes: new TextEncoder().encode("ambiguous"),
-    }),
-    /Flow runtime rejected trigger frame \(-54\)/,
+  assert.equal(check.ok, false);
+  assert.ok(
+    check.errors.some((issue) => issue.code === "trigger-fanout-type-mismatch"),
+    JSON.stringify(check.errors),
   );
-  assert.equal(host.getNodeState(0).queuedFrames, 0);
-  assert.equal(host.getNodeState(1).queuedFrames, 0);
-  assert.equal(host.getIngressState(0).totalReceived, 0n);
-  assert.equal(host.getRoutingState().rejectedFrames, 1n);
-
-  assert.doesNotThrow(() => host.enqueueTriggerFrame(0, {
-    portId: "start",
-    bytes: new Uint8Array(),
-  }));
-  assert.equal(host.getNodeState(0).queuedFrames, 1);
-  assert.equal(host.getNodeState(1).queuedFrames, 1);
+  await assert.rejects(
+    () =>
+      compileFlowProgram({
+        flow,
+        dependencies: dependencyMap(first, second),
+        catalog: catalogForManifests(first.manifest, second.manifest),
+      }),
+    /trigger-fanout-type-mismatch/,
+  );
 });
 
 test("flow compile rejects an unsigned isomorphic child even when its SHA lock matches", async () => {
