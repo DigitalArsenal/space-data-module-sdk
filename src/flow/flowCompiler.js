@@ -715,6 +715,128 @@ function describeTypes(types) {
     .join("|");
 }
 
+function inspectPortWireContract(port) {
+  if (!port) {
+    return {
+      untyped: true,
+      wildcardOnly: false,
+      canonical: null,
+      canonicalCount: 0,
+      aligned: null,
+      alignedCount: 0,
+      types: [],
+    };
+  }
+  const types = portAcceptedTypes(port);
+  const canonicalTypes = concreteTypesByWireFormat(types, "flatbuffer");
+  const alignedTypes = concreteTypesByWireFormat(types, "aligned-binary");
+  const wildcardOnly =
+    canonicalTypes.length === 0 &&
+    alignedTypes.length === 0 &&
+    types.some((type) => type?.acceptsAnyFlatbuffer === true);
+  return {
+    untyped: types.length === 0,
+    wildcardOnly,
+    canonical: canonicalTypes.length === 1 ? canonicalTypes[0] : null,
+    canonicalCount: canonicalTypes.length,
+    aligned: alignedTypes.length === 1 ? alignedTypes[0] : null,
+    alignedCount: alignedTypes.length,
+    types,
+  };
+}
+
+function comparePortWireContracts(left, right) {
+  if (left.untyped || right.untyped) {
+    if (left.untyped !== right.untyped) {
+      return {
+        kind: "identity",
+        reason: `${describeTypes(left.types)} vs ${describeTypes(right.types)}`,
+      };
+    }
+    return null;
+  }
+  if (left.wildcardOnly !== right.wildcardOnly) {
+    return {
+      kind: "identity",
+      reason: `${describeTypes(left.types)} vs ${describeTypes(right.types)} (wildcard/opaque vs concrete SDS type)`,
+    };
+  }
+  if (left.wildcardOnly && right.wildcardOnly) {
+    return null;
+  }
+  if (left.canonical && right.canonical) {
+    if (!payloadSchemaIdentitiesEqual(left.canonical, right.canonical)) {
+      return {
+        kind: "identity",
+        reason: `${describeTypes(left.types)} vs ${describeTypes(right.types)}`,
+      };
+    }
+    if (
+      left.aligned &&
+      right.aligned &&
+      !alignedPayloadLayoutsCompatible(left.aligned, right.aligned)
+    ) {
+      return {
+        kind: "aligned-layout",
+        reason:
+          `incompatible aligned-binary layouts for ${left.canonical.schemaName ?? "the SDS type"}`,
+      };
+    }
+  }
+  return null;
+}
+
+function compareSharedPortContracts(
+  leftPort,
+  leftContract,
+  rightPort,
+  rightContract,
+  { checkStreamBounds = false } = {},
+) {
+  const wireMismatch = comparePortWireContracts(leftContract, rightContract);
+  if (wireMismatch) return wireMismatch;
+  if (Boolean(leftContract.aligned) !== Boolean(rightContract.aligned)) {
+    return {
+      kind: "aligned-presence",
+      reason:
+        "one port declares an aligned-binary peer while the other is canonical-only",
+    };
+  }
+  if (checkStreamBounds && leftPort && rightPort) {
+    const leftMin = Number(leftPort.minStreams ?? 1);
+    const leftMax = Number(leftPort.maxStreams ?? 1);
+    const rightMin = Number(rightPort.minStreams ?? 1);
+    const rightMax = Number(rightPort.maxStreams ?? 1);
+    if (
+      Number.isInteger(leftMin) &&
+      Number.isInteger(leftMax) &&
+      Number.isInteger(rightMin) &&
+      Number.isInteger(rightMax) &&
+      Math.max(leftMin, rightMin) > Math.min(leftMax, rightMax)
+    ) {
+      return {
+        kind: "stream-bounds",
+        reason: `disjoint stream bounds [${leftMin}..${leftMax}] vs [${rightMin}..${rightMax}]`,
+      };
+    }
+  }
+  return null;
+}
+
+function mergeCompatiblePortDefinition(existingPort, nextPort) {
+  if (!existingPort || !nextPort) return existingPort;
+  if (typeof existingPort.required === "boolean" && typeof nextPort.required === "boolean") {
+    existingPort.required = existingPort.required || nextPort.required;
+  }
+  if (Number.isInteger(existingPort.minStreams) && Number.isInteger(nextPort.minStreams)) {
+    existingPort.minStreams = Math.max(existingPort.minStreams, nextPort.minStreams);
+  }
+  if (Number.isInteger(existingPort.maxStreams) && Number.isInteger(nextPort.maxStreams)) {
+    existingPort.maxStreams = Math.min(existingPort.maxStreams, nextPort.maxStreams);
+  }
+  return existingPort;
+}
+
 function isHostModelNode(node) {
   const kind = String(node?.kind ?? "").toLowerCase();
   return node?.dispatchModel === "host" || kind === "sink" || kind === "source";
@@ -1838,13 +1960,85 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
     }
   }
 
-  const triggerIds = new Set(triggers.map((trigger) => trigger?.triggerId).filter(Boolean));
+  const egressByPortId = new Map();
+  edges.forEach((edge, index) => {
+    const location = `flow.edges[${index}]`;
+    const from = resolvedByNodeId.get(edge?.fromNodeId);
+    const to = resolvedByNodeId.get(edge?.toNodeId);
+    if (!from || !to || to.dispatchModel !== "host") return;
+    let fromPort = null;
+    if (from.method) {
+      fromPort = (from.method.outputPorts ?? []).find(
+        (port) => port.portId === edge.fromPortId,
+      ) ?? null;
+      if (!fromPort) return;
+    }
+    const contract = inspectPortWireContract(fromPort);
+    const prior = egressByPortId.get(edge.toPortId);
+    if (!prior) {
+      egressByPortId.set(edge.toPortId, { edge, index, fromPort, contract });
+      return;
+    }
+    const conflict = compareSharedPortContracts(
+      prior.fromPort,
+      prior.contract,
+      fromPort,
+      contract,
+    );
+    if (conflict) {
+      pushIssue(
+        issues,
+        "error",
+        "egress-port-conflict",
+        `Egress edges ${prior.edge.fromNodeId}.${prior.edge.fromPortId} -> ${prior.edge.toNodeId}.${prior.edge.toPortId} ` +
+          `and ${edge.fromNodeId}.${edge.fromPortId} -> ${edge.toNodeId}.${edge.toPortId} share flow output portId ` +
+          `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}).`,
+        location,
+      );
+    }
+  });
+
+  const triggerIds = new Set();
+  const triggerMethodIds = new Map();
   if (triggers.length === 0) {
     pushIssue(issues, "error", "missing-triggers", "flow.triggers must declare at least one trigger.", "flow.triggers");
   }
+  triggers.forEach((trigger, index) => {
+    const location = `flow.triggers[${index}]`;
+    const triggerId = trigger?.triggerId;
+    if (!triggerId || typeof triggerId !== "string") {
+      pushIssue(
+        issues,
+        "error",
+        "missing-trigger-id",
+        "Trigger is missing a non-empty triggerId.",
+        location,
+      );
+      return;
+    }
+    triggerIds.add(triggerId);
+    const methodId = cIdent(triggerId);
+    const priorTriggerId = triggerMethodIds.get(methodId);
+    if (priorTriggerId !== undefined) {
+      pushIssue(
+        issues,
+        "error",
+        "duplicate-trigger-method-id",
+        priorTriggerId === triggerId
+          ? `Trigger "${triggerId}" is declared more than once (both emit manifest methodId "${methodId}").`
+          : `Triggers "${priorTriggerId}" and "${triggerId}" both sanitize to manifest methodId "${methodId}"; rename one triggerId so their cIdent methodIds are distinct.`,
+        location,
+      );
+      return;
+    }
+    triggerMethodIds.set(methodId, triggerId);
+  });
+
+  const resolvedBindingsByTriggerId = new Map();
   triggerBindings.forEach((binding, index) => {
     const location = `flow.triggerBindings[${index}]`;
-    if (!triggerIds.has(binding?.triggerId)) {
+    const hasTrigger = triggerIds.has(binding?.triggerId);
+    if (!hasTrigger) {
       pushIssue(issues, "error", "unknown-trigger", `Trigger binding references unknown triggerId "${binding?.triggerId}".`, location);
     }
     const target = resolvedByNodeId.get(binding?.targetNodeId);
@@ -1852,8 +2046,9 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
       pushIssue(issues, "error", "unknown-binding-node", `Trigger binding references unknown targetNodeId "${binding?.targetNodeId}".`, location);
       return;
     }
+    let port = null;
     if (target.method) {
-      const port = (target.method.inputPorts ?? []).find((candidate) => candidate.portId === binding.targetPortId);
+      port = (target.method.inputPorts ?? []).find((candidate) => candidate.portId === binding.targetPortId) ?? null;
       if (!port) {
         pushIssue(
           issues,
@@ -1862,9 +2057,109 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
           `Trigger binding targetPortId "${binding.targetPortId}" is not an input port of ${target.node.pluginId}:${target.node.methodId}.`,
           location,
         );
+        return;
       }
     }
+    if (!hasTrigger) return;
+    const list = resolvedBindingsByTriggerId.get(binding.triggerId) ?? [];
+    list.push({
+      binding,
+      index,
+      location,
+      target,
+      port,
+      contract: inspectPortWireContract(port),
+    });
+    resolvedBindingsByTriggerId.set(binding.triggerId, list);
   });
+
+  for (const [triggerId, bindings] of resolvedBindingsByTriggerId.entries()) {
+    if (bindings.length <= 1) continue;
+    const first = bindings[0];
+    let firstAligned = first.contract.aligned ? first : null;
+    const portStateByPortId = new Map();
+    for (const current of bindings) {
+      let wireErrored = false;
+      if (current !== first) {
+        const wireMismatch = comparePortWireContracts(first.contract, current.contract);
+        if (wireMismatch?.kind === "identity") {
+          wireErrored = true;
+          pushIssue(
+            issues,
+            "error",
+            "trigger-fanout-type-mismatch",
+            `Trigger "${triggerId}" fans out to incompatible SDS wire types: ` +
+              `${first.binding.targetNodeId}.${first.binding.targetPortId} and ` +
+              `${current.binding.targetNodeId}.${current.binding.targetPortId} (${wireMismatch.reason}); ` +
+              "flow_runtime rejects heterogeneous fan-out trigger frames (-54).",
+            current.location,
+          );
+        } else if (wireMismatch?.kind === "aligned-layout") {
+          wireErrored = true;
+          pushIssue(
+            issues,
+            "error",
+            "trigger-fanout-aligned-layout-mismatch",
+            `Trigger "${triggerId}" fans out to incompatible aligned-binary layouts: ` +
+              `${first.binding.targetNodeId}.${first.binding.targetPortId} and ` +
+              `${current.binding.targetNodeId}.${current.binding.targetPortId} (${wireMismatch.reason}).`,
+            current.location,
+          );
+        } else if (current.contract.aligned) {
+          if (!firstAligned) {
+            firstAligned = current;
+          } else if (
+            !alignedPayloadLayoutsCompatible(
+              firstAligned.contract.aligned,
+              current.contract.aligned,
+            )
+          ) {
+            wireErrored = true;
+            pushIssue(
+              issues,
+              "error",
+              "trigger-fanout-aligned-layout-mismatch",
+              `Trigger "${triggerId}" fans out to incompatible aligned-binary layouts: ` +
+                `${firstAligned.binding.targetNodeId}.${firstAligned.binding.targetPortId} and ` +
+                `${current.binding.targetNodeId}.${current.binding.targetPortId} ` +
+                `(incompatible aligned-binary layouts for ${current.contract.canonical?.schemaName ?? "the SDS type"}).`,
+              current.location,
+            );
+          }
+        }
+      }
+      const priorForPort = portStateByPortId.get(current.binding.targetPortId);
+      if (!priorForPort) {
+        portStateByPortId.set(current.binding.targetPortId, {
+          entry: current,
+          mergedPort: current.port ? { ...current.port } : null,
+        });
+        continue;
+      }
+      if (!wireErrored) {
+        const conflict = compareSharedPortContracts(
+          priorForPort.mergedPort,
+          priorForPort.entry.contract,
+          current.port,
+          current.contract,
+          { checkStreamBounds: true },
+        );
+        if (conflict) {
+          pushIssue(
+            issues,
+            "error",
+            "trigger-fanout-port-conflict",
+            `Trigger "${triggerId}" binds multiple targets to shared targetPortId "${current.binding.targetPortId}" ` +
+              `(${priorForPort.entry.binding.targetNodeId} and ${current.binding.targetNodeId}) with conflicting port contracts ` +
+              `(${conflict.reason}).`,
+            current.location,
+          );
+        } else {
+          mergeCompatiblePortDefinition(priorForPort.mergedPort, current.port);
+        }
+      }
+    }
+  }
 
   for (const pluginId of requiredPlugins) {
     if (!dependencies.has(pluginId)) {
@@ -2155,7 +2450,7 @@ export function buildFlowModuleManifest({ flow, check, dependencies }) {
   // trigger bindings' target ports; output ports mirror the frames delivered
   // to host-model (egress) nodes.
   const egressPorts = [];
-  const seenEgressPorts = new Set();
+  const egressByPortId = new Map();
   for (const edge of edges) {
     if (!hostModelNodeIds.has(edge.toNodeId)) continue;
     const fromNode = nodeById.get(edge.fromNodeId);
@@ -2163,10 +2458,26 @@ export function buildFlowModuleManifest({ flow, check, dependencies }) {
     const fromMethod = fromDependency ? rawMethod(fromDependency, fromNode.methodId) : null;
     const fromPort = (fromMethod?.outputPorts ?? []).find(
       (port) => port?.portId === edge.fromPortId,
-    );
-    const key = `${edge.toNodeId}:${edge.toPortId}`;
-    if (seenEgressPorts.has(key)) continue;
-    seenEgressPorts.add(key);
+    ) ?? null;
+    const contract = inspectPortWireContract(fromPort);
+    const prior = egressByPortId.get(edge.toPortId);
+    if (prior) {
+      const conflict = compareSharedPortContracts(
+        prior.fromPort,
+        prior.contract,
+        fromPort,
+        contract,
+      );
+      if (conflict) {
+        throw new Error(
+          `Egress edges ${prior.edge.fromNodeId}.${prior.edge.fromPortId} -> ${prior.edge.toNodeId}.${prior.edge.toPortId} ` +
+            `and ${edge.fromNodeId}.${edge.fromPortId} -> ${edge.toNodeId}.${edge.toPortId} share output portId ` +
+            `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}).`,
+        );
+      }
+      continue;
+    }
+    egressByPortId.set(edge.toPortId, { edge, fromPort, contract });
     egressPorts.push(
       fromPort
         ? clonePortDefinition(fromPort, edge.toPortId)
@@ -2174,27 +2485,95 @@ export function buildFlowModuleManifest({ flow, check, dependencies }) {
     );
   }
 
+  const seenTriggerMethodIds = new Map();
   const methods = triggers.map((trigger) => {
+    const methodId = cIdent(trigger.triggerId);
+    const priorTriggerId = seenTriggerMethodIds.get(methodId);
+    if (priorTriggerId !== undefined) {
+      throw new Error(
+        `duplicate-trigger-method-id: triggers "${priorTriggerId}" and "${trigger.triggerId}" both sanitize to methodId "${methodId}".`,
+      );
+    }
+    seenTriggerMethodIds.set(methodId, trigger.triggerId);
+
     const inputPorts = [];
-    const seenInputPorts = new Set();
+    const inputPortByPortId = new Map();
+    let firstTriggerBinding = null;
+    let firstAlignedTriggerBinding = null;
     for (const binding of triggerBindings) {
       if (binding.triggerId !== trigger.triggerId) continue;
-      if (seenInputPorts.has(binding.targetPortId)) continue;
-      seenInputPorts.add(binding.targetPortId);
       const targetNode = nodeById.get(binding.targetNodeId);
       const targetDependency = targetNode ? dependencies.get(targetNode.pluginId) : null;
       const targetMethod = targetDependency ? rawMethod(targetDependency, targetNode.methodId) : null;
       const targetPort = (targetMethod?.inputPorts ?? []).find(
         (port) => port?.portId === binding.targetPortId,
-      );
-      inputPorts.push(
-        targetPort
-          ? clonePortDefinition(targetPort, binding.targetPortId)
-          : wildcardPortDefinition(binding.targetPortId, { required: true }),
-      );
+      ) ?? null;
+      const contract = inspectPortWireContract(targetPort);
+      if (firstTriggerBinding) {
+        const wireMismatch = comparePortWireContracts(
+          firstTriggerBinding.contract,
+          contract,
+        );
+        if (wireMismatch) {
+          throw new Error(
+            `Trigger "${trigger.triggerId}" fans out to incompatible SDS wire types ` +
+              `(${firstTriggerBinding.binding.targetNodeId}.${firstTriggerBinding.binding.targetPortId} vs ` +
+              `${binding.targetNodeId}.${binding.targetPortId}: ${wireMismatch.reason}).`,
+          );
+        }
+        if (contract.aligned) {
+          if (!firstAlignedTriggerBinding) {
+            firstAlignedTriggerBinding = { binding, targetPort, contract };
+          } else if (
+            !alignedPayloadLayoutsCompatible(
+              firstAlignedTriggerBinding.contract.aligned,
+              contract.aligned,
+            )
+          ) {
+            throw new Error(
+              `Trigger "${trigger.triggerId}" fans out to incompatible aligned-binary layouts ` +
+                `(${firstAlignedTriggerBinding.binding.targetNodeId}.${firstAlignedTriggerBinding.binding.targetPortId} vs ` +
+                `${binding.targetNodeId}.${binding.targetPortId}).`,
+            );
+          }
+        }
+      } else {
+        firstTriggerBinding = { binding, targetPort, contract };
+        if (contract.aligned) {
+          firstAlignedTriggerBinding = firstTriggerBinding;
+        }
+      }
+      const nextPortDef = targetPort
+        ? clonePortDefinition(targetPort, binding.targetPortId)
+        : wildcardPortDefinition(binding.targetPortId, { required: true });
+      const priorForPort = inputPortByPortId.get(binding.targetPortId);
+      if (priorForPort) {
+        const conflict = compareSharedPortContracts(
+          priorForPort.portDef,
+          priorForPort.contract,
+          targetPort,
+          contract,
+          { checkStreamBounds: true },
+        );
+        if (conflict) {
+          throw new Error(
+            `Trigger "${trigger.triggerId}" binds conflicting port contracts to shared targetPortId ` +
+              `"${binding.targetPortId}" (${priorForPort.binding.targetNodeId} vs ${binding.targetNodeId}: ${conflict.reason}).`,
+          );
+        }
+        mergeCompatiblePortDefinition(priorForPort.portDef, nextPortDef);
+        continue;
+      }
+      inputPortByPortId.set(binding.targetPortId, {
+        binding,
+        targetPort,
+        contract,
+        portDef: nextPortDef,
+      });
+      inputPorts.push(nextPortDef);
     }
     return {
-      methodId: cIdent(trigger.triggerId),
+      methodId,
       displayName: `Flow trigger ${trigger.triggerId}`,
       description: `Compiled-flow ingress for trigger "${trigger.triggerId}" (${trigger.kind ?? "manual"}).`,
       inputPorts,

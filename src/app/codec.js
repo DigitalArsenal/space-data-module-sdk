@@ -13,6 +13,7 @@ import {
   appFlowTransport,
   appRuntimeTarget,
   appSourceKind,
+  capabilityClass,
 } from "spacedatastandards.org/lib/js/APP/main.js";
 import { toUint8Array } from "../runtime/bufferLike.js";
 
@@ -65,6 +66,13 @@ const flowTransportToFB = Object.freeze({
 });
 const flowTransportFromFB = invertEnumMap(flowTransportToFB);
 
+const capabilityClassToFB = Object.freeze(
+  Object.fromEntries(
+    Object.entries(capabilityClass).filter(([, code]) => typeof code === "number"),
+  ),
+);
+const capabilityClassFromFB = invertEnumMap(capabilityClassToFB);
+
 function invertEnumMap(value) {
   return Object.freeze(
     Object.fromEntries(Object.entries(value).map(([name, code]) => [code, name])),
@@ -106,6 +114,22 @@ function requireEnum(value, values, label, fallback) {
   if (!Object.hasOwn(values, normalized)) {
     throw new TypeError(
       `${label} must be one of ${Object.keys(values).join(", ")}.`,
+    );
+  }
+  return normalized;
+}
+
+function normalizeCapabilityClass(value, label, { allowDefault = false } = {}) {
+  if (allowDefault && (value === undefined || value === null || value === "")) {
+    return "UNSPECIFIED";
+  }
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new TypeError(`${label} must be a ratified capabilityClass string.`);
+  }
+  const normalized = value.trim().toUpperCase().replace(/-/g, "_");
+  if (!Object.hasOwn(capabilityClassToFB, normalized)) {
+    throw new TypeError(
+      `${label} must be one of ${Object.keys(capabilityClassToFB).join(", ")}.`,
     );
   }
   return normalized;
@@ -206,6 +230,50 @@ export function validateAppManifest(manifest) {
   optionalString(manifest.description, "APP manifest description");
   validateTimestamp(manifest.createdAt, "APP manifest createdAt");
   validateTimestamp(manifest.updatedAt, "APP manifest updatedAt");
+  requireEnum(
+    manifest.runtimeClass,
+    runtimeTargetToFB,
+    "APP manifest runtimeClass",
+    "node",
+  );
+  const primaryCategory = normalizeCapabilityClass(
+    manifest.primaryCategory,
+    "APP manifest primaryCategory",
+    { allowDefault: true },
+  );
+  if (manifest.categories !== undefined && manifest.categories !== null) {
+    requireArray(manifest.categories, "APP manifest categories");
+    const seenCategories = new Set();
+    for (const [index, entry] of manifest.categories.entries()) {
+      const normalizedCategory = normalizeCapabilityClass(
+        entry,
+        `APP manifest categories[${index}]`,
+      );
+      if (normalizedCategory === "UNSPECIFIED") {
+        throw new TypeError(
+          `APP manifest categories[${index}] must not be UNSPECIFIED.`,
+        );
+      }
+      if (seenCategories.has(normalizedCategory)) {
+        throw new Error(
+          `APP manifest categories contains duplicate capabilityClass ${JSON.stringify(normalizedCategory)}.`,
+        );
+      }
+      seenCategories.add(normalizedCategory);
+    }
+    if (seenCategories.size > 0) {
+      if (primaryCategory === "UNSPECIFIED") {
+        throw new Error(
+          "APP manifest categories must not be nonempty when primaryCategory is omitted or UNSPECIFIED.",
+        );
+      }
+      if (!seenCategories.has(primaryCategory)) {
+        throw new Error(
+          `APP manifest categories must include primaryCategory ${JSON.stringify(primaryCategory)} when nonempty.`,
+        );
+      }
+    }
+  }
 
   for (const field of APP_ARRAY_FIELDS) {
     requireArray(normalized[field], `APP manifest ${field}`);
@@ -346,6 +414,25 @@ function toBigInt(value) {
 }
 
 function toAppObject(manifest) {
+  const runtimeClass = requireEnum(
+    manifest.runtimeClass,
+    runtimeTargetToFB,
+    "APP manifest runtimeClass",
+    "node",
+  );
+  const primaryCategory = normalizeCapabilityClass(
+    manifest.primaryCategory,
+    "APP manifest primaryCategory",
+    { allowDefault: true },
+  );
+  const categories = Array.isArray(manifest.categories)
+    ? manifest.categories.map(
+        (entry, index) =>
+          capabilityClassToFB[
+            normalizeCapabilityClass(entry, `APP manifest categories[${index}]`)
+          ],
+      )
+    : [];
   return new APPT(
     manifest.id,
     manifest.name,
@@ -420,6 +507,9 @@ function toAppObject(manifest) {
           nullable(flow.description),
         ),
     ),
+    runtimeTargetToFB[runtimeClass],
+    capabilityClassToFB[primaryCategory],
+    categories,
   );
 }
 
@@ -543,6 +633,41 @@ export function decodeAppManifest(data) {
   assignOptional(manifest, "description", root.DESCRIPTION);
   assignOptional(manifest, "createdAt", root.CREATED_AT);
   assignOptional(manifest, "updatedAt", root.UPDATED_AT);
+  if (
+    root.RUNTIME_CLASS !== undefined &&
+    root.RUNTIME_CLASS !== appRuntimeTarget.NODE
+  ) {
+    const runtimeClass = runtimeTargetFromFB[root.RUNTIME_CLASS];
+    if (!runtimeClass) {
+      throw new TypeError(
+        `APP manifest contains unknown runtimeClass code ${root.RUNTIME_CLASS}.`,
+      );
+    }
+    manifest.runtimeClass = runtimeClass;
+  }
+  if (
+    root.PRIMARY_CATEGORY !== undefined &&
+    root.PRIMARY_CATEGORY !== capabilityClass.UNSPECIFIED
+  ) {
+    const primaryCategory = capabilityClassFromFB[root.PRIMARY_CATEGORY];
+    if (!primaryCategory) {
+      throw new TypeError(
+        `APP manifest contains unknown primaryCategory code ${root.PRIMARY_CATEGORY}.`,
+      );
+    }
+    manifest.primaryCategory = primaryCategory;
+  }
+  if (Array.isArray(root.CATEGORIES) && root.CATEGORIES.length > 0) {
+    manifest.categories = root.CATEGORIES.map((code, index) => {
+      const category = capabilityClassFromFB[code];
+      if (!category) {
+        throw new TypeError(
+          `APP manifest categories[${index}] contains unknown capabilityClass code ${code}.`,
+        );
+      }
+      return category;
+    });
+  }
   validateAppManifest(manifest);
   return manifest;
 }
