@@ -62,6 +62,15 @@ export const STORAGE_ROUTES = Object.freeze(Object.fromEntries(
 ));
 export const STORAGE_GRANTS = Object.freeze([...new Set(Object.values(STORAGE_ROUTES).map(route => route.capability))]);
 
+/** Keep host.storage on the same dispatch and grant path as a guest. */
+export function bindStorageOperations(invoke) {
+  return Object.freeze(Object.fromEntries(
+    Object.entries(STORAGE_ROUTES).map(([operation, { method }]) => [
+      method, (params) => invoke(operation, params),
+    ]),
+  ));
+}
+
 export function storageService(route, get) {
   return get(route.adapter) ?? get(route.capability);
 }

@@ -860,6 +860,8 @@ test("typed host adapters: RuntimeHost keeps one worker while storage services c
   try {
     const operations = Object.keys(a.storage).map((method) => `storage.${method}`).sort();
     assert.deepEqual(host.listOperations(), operations);
+    assert.deepEqual(Object.keys(host.storage).sort(), Object.keys(a.storage).sort());
+    const readPage = host.storage.index_page;
     for (const name of ["t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_index_page",
       "t_sql_stream", "t_epoch", "t_sandboxed", "t_surface", "t_cache_key"]) {
       assert.equal(await run(name), EXPECTED[name], name);
@@ -886,12 +888,18 @@ test("typed host adapters: RuntimeHost keeps one worker while storage services c
     assert.equal(await readRows("[]", { rows: 0, columns: 2 }), "1 1 0 0  ");
     assert.equal(host.unregisterCapability("storage_query"), true);
     assert.ok(!host.listOperations().includes("storage.index_page"));
+    await assert.rejects(readPage({ request: indexRequest }), { code: "host-capability-denied" });
     assert.match(await run("t_index_page"), /^0 not-authorized /);
     assert.equal(await run("t_write"), EXPECTED.t_write);
     const replacement = adapters(async (v) => v);
     host.registerCapability("storage", replacement.storage);
     assert.equal(await run("t_index_page"), EXPECTED.t_index_page);
     assert.deepEqual(replacement.calls, [["storage.index_page", { request: indexRequest }]]);
+    assert.deepEqual((await readPage({ request: indexRequest })).stream, indexPage);
+    assert.equal(replacement.calls.length, 2);
+    host.registerCapability("storage", { index_page: { rows: 0, columns: 0, stream: indexPage } });
+    assert.deepEqual(host.listOperations(), ["storage.index_page"]);
+    assert.equal(await run("t_index_page"), EXPECTED.t_index_page);
   } finally {
     await harness.destroy?.();
   }
@@ -964,10 +972,19 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
         const query = { schema: "WXF.fbs", limit: 10 };
         const rows = await host.invoke("storage.query", query);
         assert.deepEqual([...rows[0].Data], [1, 2, 3]);
-        if (label === "BrowserHost") assert.deepEqual(await host.storage.query(query), rows);
+        assert.deepEqual(Object.keys(host.storage).sort(), Object.keys(a.storage).sort());
+        assert.deepEqual(await host.storage.query(query), rows);
+        assert.deepEqual((await host.storage.index_page({ request: indexRequest })).stream, indexPage);
         const readOnly = createHost({ capabilities: ["storage_query"], storage: a.storage });
         await assert.rejects(readOnly.invoke("storage.delete", { schema: query.schema, cid: rows[0].CID }), /storage_write/);
+        await assert.rejects(readOnly.storage.delete({ schema: query.schema, cid: rows[0].CID }), /storage_write/);
         assert.equal(a.calls.filter(([name]) => name === "storage.delete").length, 1);
+        // The public host methods must deliver the same request to the very
+        // same service as the typed guest, with no change to binary fields.
+        const requests = new Map(a.calls.filter(([op]) => op.startsWith("storage.")));
+        const first = a.calls.length;
+        for (const [op, params] of requests) await host.storage[op.slice("storage.".length)](params);
+        assert.deepEqual(a.calls.slice(first), [...requests]);
       } finally {
         await harness.destroy?.();
       }

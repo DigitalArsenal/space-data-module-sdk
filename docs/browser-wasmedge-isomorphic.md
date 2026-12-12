@@ -209,6 +209,31 @@ const options = {
 const host = createBrowserHost(options); // createNodeHost uses the same options
 ```
 
+The host application can call `host.storage` on a NodeHost, BrowserHost or
+RuntimeHost. Each method returns a promise and uses the same routing and
+grants as `host.invoke("storage.<method>", params)`. The method list describes
+the supported protocol. An absent service or grant rejects the call.
+
+```ts
+import { createNodeHost, type StorageAdapter, type StoragePage } from "space-data-module-sdk";
+
+const reader = {
+  async index_page({ request }): Promise<StoragePage> {
+    return readBoundedPage(request);
+  },
+} satisfies StorageAdapter;
+
+const host = createNodeHost({
+  capabilities: ["storage_query"],
+  capabilityAdapters: { storage_query: reader },
+});
+const page = await host.storage.index_page({ request });
+```
+
+The embedder supplies `readBoundedPage` and the bare request bytes. The
+same method works with browser storage or a remote service. Use the SDK
+`StorageOperations` types to inspect each request and reply.
+
 Service methods receive one parameter object and return their typed result.
 For `index_page({ request })`, the request is the original bare SDS `$QRP`
 request as a `Uint8Array`. Return `{ rows, columns, stream }`. The stream

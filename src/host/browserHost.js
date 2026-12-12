@@ -23,6 +23,7 @@ import { createBrowserEdgeShims } from "./browserEdgeShims.js";
 import {
   ADAPTER_CAPABILITIES,
   ADAPTER_OPERATIONS,
+  bindStorageOperations,
   IPFS_ADAPTER_OPERATIONS,
   callServiceAdapter,
   normalizePluginConfig,
@@ -487,6 +488,7 @@ export class BrowserHost {
     this._grantedCapabilities = granted;
     this._contextStore = options.contextStore ?? new Map();
     this._serviceAdapters = resolveServiceAdapters(options);
+    this.storage = bindStorageOperations((op, params) => this.invoke(op, params));
     this._config = normalizePluginConfig(options.config);
 
     // The module's config (options.config), as the Go node's plugin.getConfig serves it: no capability needed.
@@ -746,27 +748,7 @@ export class BrowserHost {
       },
     });
 
-    // Storage + pubsub mirror the Go node's module capability contract
-    // (sdn-server internal/modulert/caps), with bytes as Uint8Array, never
-    // base64: storage.write {schema, data: Uint8Array} -> {cid};
-    // storage.query {schema, day, entity_id, norad_cat_id, limit} -> [{CID,
-    // RowID, PeerID, Timestamp, MaterializedAt, SourceTags: {ProviderID,
-    // SourceName, BatchID, ProducerPeerID, License}, Data: Uint8Array}];
-    // storage.delete {schema, cid}; pubsub.publish {topic, data:utf8};
-    // pubsub.subscribe/unsubscribe {topic}; pubsub.list_topics {} -> {topics}.
-    // The storage adapter's other methods (storage.expire, ingest_with_source,
-    // index_page, flatsql_query_stream, flatsql_epoch_stream, query_sandboxed,
-    // query_surface, flatsql_cache_key) are served by serveAdapterOperation()
-    // with the same handler shapes: record streams, archives, provenance JSON
-    // and answered streams ({rows, columns, stream: Uint8Array} or
-    // {ref: {token, size, frames, fnv1a64}}) are Uint8Array too. See
-    // adapterOperations.js and the typed mapping in typedDispatch.js.
-    this.storage = Object.freeze({
-      write: async (params) => this.serveAdapterOperation("storage.write", params),
-      query: async (params) => this.serveAdapterOperation("storage.query", params),
-      delete: async (params) => this.serveAdapterOperation("storage.delete", params),
-    });
-
+    // Pubsub uses the Go capability contract with UTF-8 data.
     this.pubsub = Object.freeze({
       publish: async (params = {}) => {
         this.#assertCapability("pubsub", "pubsub.publish");

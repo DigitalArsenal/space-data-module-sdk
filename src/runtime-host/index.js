@@ -1,4 +1,4 @@
-import { callServiceAdapter, storageService, STORAGE_GRANTS, STORAGE_ROUTES } from "../host/adapterOperations.js";
+import { bindStorageOperations, callServiceAdapter, storageService, STORAGE_GRANTS, STORAGE_ROUTES } from "../host/adapterOperations.js";
 import { createFlatSqlRuntimeStore } from "./flatsqlRuntimeStore.js";
 import { createFlatBufferStreamIngestor } from "./flatbufferStreamIngestor.js";
 import {
@@ -71,7 +71,7 @@ function listCapabilityOperations(capabilities) {
   const operations = new Set();
   for (const [op, route] of Object.entries(STORAGE_ROUTES)) {
     const service = storageService(route, (id) => capabilities.get(id));
-    if (typeof service?.[route.method] === "function" || typeof service?.invoke === "function") operations.add(op);
+    if (service?.[route.method] !== undefined || typeof service?.invoke === "function") operations.add(op);
   }
   for (const [capabilityId, adapter] of capabilities.entries()) {
     if (capabilityId === "storage" || STORAGE_GRANTS.includes(capabilityId)) continue;
@@ -105,7 +105,8 @@ export function createRuntimeHost(options = {}) {
     createSharedEphemerisGridManager({ regions, propagators });
   const capabilities = createCapabilityRegistry(options.capabilities);
 
-  return {
+  const host = {
+    storage: bindStorageOperations((op, params) => host.invoke(op, params)),
     rows,
     regions,
     moduleRegistry,
@@ -195,6 +196,7 @@ export function createRuntimeHost(options = {}) {
       return this.invokeCapability(operation, params);
     },
   };
+  return host;
 }
 
 export {
