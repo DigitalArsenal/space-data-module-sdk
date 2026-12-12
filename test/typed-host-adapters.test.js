@@ -11,12 +11,13 @@ import { createNodeHost } from "../src/host/nodeHost.js";
 import { createBrowserHost } from "../src/host/browserHost.js";
 import { createNodeHostSyncHostcallBridge } from "../src/host/abi.js";
 import { createWorkerModuleHarness } from "../src/host/workerModuleHarness.js";
+import { SAB_HOSTCALL_DATA_OFFSET } from "../src/host/sabHostcallChannel.js";
+import { isTypedHostCall } from "../src/standards/runtimeContracts.js";
 import { getWasmWallet } from "../src/utils/wasmCrypto.js";
 
 // The Go node's operations on the SDK JS hosts: a C++ module calls plugin.getConfig, node.*, secrets.*, storage.*,
 // p2p.* and node status / activity as typed $PIV hostcalls; NodeHost and BrowserHost answer them from their config
-// option and from capability adapters shaped like the Go node's handlers (sdn-server internal/modulert/caps, bytes as
-// Uint8Array). Every list and raw port has to arrive - on the sync bridge (sync adapters) and through the worker
+// option and from service adapters. Every list and raw port has to arrive on the sync bridge and through the worker
 // harness (async adapters).
 function indexFrame(kind) {
   const b = new Builder(256);
@@ -202,24 +203,34 @@ int t_ingest(void) {
   A::Provenance prov{};
   TEXT(prov, SOURCE_URL, "https://noaa.example/gfs.idx");
   prov.HTTP_STATUS = 200;
-  prov.RETRIEVED_MS = 1791849600000ull;
+  prov.RETRIEVED_MS = 9007199254740993ull; // Deliberately beyond an exact JS number.
   TEXT(prov, PARSER, "grib2-idx");
   prov.NORMALIZED_COUNT = 2;
   prov.FROM_CACHE = true;
-  A::ProvenanceAttribute attributes[2]{};
+  A::ProvenanceAttribute attributes[3]{};
   TEXT(attributes[0], NAME, "method");
   TEXT(attributes[0], VALUE, "nearest-neighbour regrid to 0.25 deg");
   TEXT(attributes[1], NAME, "units");
   TEXT(attributes[1], VALUE, "m s-1");
+  TEXT(attributes[2], NAME, "method");
+  TEXT(attributes[2], VALUE, "retain source order");
   const uint8_t records[] = {2, 0, 0, 0, 1, 2, 1, 0, 0, 0, 3};
   auto r = sdm_piv::call("storage.ingest_with_source", "StorageIngestParams", p,
                          {sdm_piv::raw("records", records, sizeof records), sdm_piv::raw("archive", "idx-bytes"),
                           sdm_piv::list("provenance", "Provenance", &prov, 1),
-                          sdm_piv::list("provenance_attributes", "ProvenanceAttribute", attributes, 2)});
+                          sdm_piv::list("provenance_attributes", "ProvenanceAttribute", attributes, 3)});
   FAILED(r);
   const auto* x = r.result<A::StorageIngestResult>("StorageIngestResult");
   return report("1 %s %s %llu %llu %llu %s %s", x->SCHEMA.str().c_str(), x->BATCH_ID.str().c_str(), u(x->INSERTED), u(x->RECONCILED_DUPLICATES),
                 u(x->RECONCILED_OLD_BATCHES), x->ARCHIVED.str().c_str(), x->PROVENANCE_FILE.str().c_str());
+}
+int t_duplicate_provenance(void) {
+  A::StorageIngestParams p{};
+  A::Provenance duplicates[2]{};
+  auto r = sdm_piv::call("storage.ingest_with_source", "StorageIngestParams", p,
+                         {sdm_piv::list("provenance", "Provenance", duplicates, 2)});
+  FAILED(r);
+  return report("1");
 }
 int t_index_page(void) {
   const uint8_t request[] = {${indexRequest.join(",")}};
@@ -271,7 +282,9 @@ int t_sandboxed(void) {
     else if (k.tag == sdm_piv::kSqlI64) std::snprintf(cell, sizeof cell, "i:%lld,", (long long)k.as_i64());
     else if (k.tag == sdm_piv::kSqlF64) std::snprintf(cell, sizeof cell, "f:%g,", k.as_f64());
     else if (k.tag == sdm_piv::kSqlBool) std::snprintf(cell, sizeof cell, "b:%d,", (int)k.as_bool());
-    else std::snprintf(cell, sizeof cell, "null,");
+    else if (k.tag == sdm_piv::kSqlBytes) std::snprintf(cell, sizeof cell, "x:%s,", hex(k.payload).c_str());
+    else if (k.tag == sdm_piv::kSqlNull) std::snprintf(cell, sizeof cell, "null,");
+    else return report("0 unknown tag");
     v += cell;
   }
   return report("1 %d %llu %u %s %s", (int)x->KIND, u(x->ROWS), x->COLUMNS, c.c_str(), v.c_str());
@@ -533,7 +546,7 @@ int t_topics(void) {
 }
 `;
 
-const METHODS = ["t_config", "t_big_config", "t_node", "t_secrets", "t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_index_page", "t_sql_stream", "t_epoch", "t_sandboxed",
+const METHODS = ["t_config", "t_big_config", "t_node", "t_secrets", "t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_duplicate_provenance", "t_index_page", "t_sql_stream", "t_epoch", "t_sandboxed",
   "t_surface", "t_cache_key", "t_peers", "t_standards", "t_history", "t_latest", "t_status", "t_activity", "t_keyslot_sign", "t_secp256k1", "t_keyslot_unwrap",
   "t_protocol", "t_ipfs_cat", "t_ipfs_dag", "t_ipfs_ls", "t_ipfs_pins", "t_ipfs_id", "t_ipfs_swarm", "t_topics", "guest_out_ptr", "guest_out_len"];
 const GRANTED = ["secrets", "storage_query", "storage_write", "storage_ingest", "p2p_read", "node_status_read", "node_activity_read"];
@@ -559,7 +572,7 @@ const T6_MS = Date.parse(T6);
 const FILE_ID = `OMM.fbs:${"c".repeat(64)}`; // a publication's FILE_ID: the schema and its sha256 batch id
 const bytes = (...b) => new Uint8Array(b);
 
-// In-test adapters shaped like the Go node's capability handlers; `wrap` makes each answer sync or a Promise.
+// In-test adapters. `wrap` makes each answer sync or a Promise.
 function adapters(wrap) {
   const calls = [];
   const method = (name, answer) => (params) => { calls.push([name, params]); return wrap(answer(params)); };
@@ -595,11 +608,14 @@ function adapters(wrap) {
       ]),
       delete: method("storage.delete", () => true),
       expire: method("storage.expire", () => ({ deleted: 12, missing: 1, capped: false })),
-      ingest_with_source: method("storage.ingest_with_source", () => ({ schema: "WXF.fbs", inserted: 2, batch_id: "b1", reconciled_old_batches: 3, reconciled_duplicates: 0, archived: "/raw/noaa/2026-10-13/gfs.idx", provenance: "/raw/provenance/gfs/p.json" })),
+      ingest_with_source: method("storage.ingest_with_source", () => ({ schema: "WXF.fbs", inserted: 2, batch_id: "b1", reconciled_old_batches: 3, reconciled_duplicates: 0, archived: "/raw/noaa/2026-10-13/gfs.idx", provenance: "/raw/provenance/gfs/p.ingq" })),
       index_page: method("storage.index_page", () => ({ rows: 0, columns: 0, stream: indexPage })),
       flatsql_query_stream: method("storage.flatsql_query_stream", () => ({ rows: 2, columns: 1, stream: bytes(9, 9, 9, 9) })),
       flatsql_epoch_stream: method("storage.flatsql_epoch_stream", () => ({ rows: 5, columns: 1, ref: { token: 42, size: 1000, frames: 5, fnv1a64: "00ff00ff00ff00ff" } })),
-      query_sandboxed: method("storage.query_sandboxed", () => ({ kind: "rows", rows: 2, columns: 2, json: new TextEncoder().encode('[{"NAME":"a","N":1},{"N":2.5,"NAME":"' + "y".repeat(300) + '"}]') })),
+      query_sandboxed: method("storage.query_sandboxed", () => ({
+        kind: "rows", rows: 2, columns: ["NAME", "N"],
+        cells: [{ t: "str", v: "a" }, { t: "i64", v: 1n }, { t: "str", v: "y".repeat(300) }, { t: "f64", v: 2.5 }],
+      })),
       query_surface: method("storage.query_surface", () => ({ tables: [{ name: "WXF", kind: "table", source: "records", records: 10, columns: ["CID", { name: "EPOCH", placeholder: true }] }], caps: { timeout_ms: 5000, max_rows: 1000, max_bytes: 1048576 } })),
       flatsql_cache_key: method("storage.flatsql_cache_key", (p) => ({ key: `ck-${p.schema_name}-${p.format}-${p.projection.join(",")}` })),
     },
@@ -638,7 +654,7 @@ const EXPECTED = {
   t_query: `1 2 cid-a:7:12D3Other:${T0_MS}:${T6_MS}:3:noaa:gfs:b1:12D3KooWSelf:CC0-1.0,cid-b:8:12D3Other:${T6_MS}:${T6_MS}:2:::::, 03000000010203020000000405`,
   t_delete: "1",
   t_expire: "1 12 1 0",
-  t_ingest: "1 WXF.fbs b1 2 0 3 /raw/noaa/2026-10-13/gfs.idx /raw/provenance/gfs/p.json",
+  t_ingest: "1 WXF.fbs b1 2 0 3 /raw/noaa/2026-10-13/gfs.idx /raw/provenance/gfs/p.ingq",
   t_index_page: `1 0 ${Buffer.from(indexPage).toString("hex")}`,
   t_sql_stream: "1 2 1 0 09090909",
   t_epoch: "1 5 1 1 42 1000 5 00ff00ff00ff00ff 0",
@@ -653,7 +669,7 @@ const EXPECTED = {
   t_activity: `1 2 ${T6_MS}:ingest:WXF 2 records:12D3Other,${T0_MS}:peer:connected:,`,
 };
 
-// What the adapters receive: the Go node's handler requests, bytes as Uint8Array.
+// Check the handler values before the host sends anything back to the guest.
 function assertRequests(calls) {
   const request = (name) => {
     const found = calls.find(([n]) => n === name);
@@ -672,17 +688,19 @@ function assertRequests(calls) {
   assert.equal(ingest.archive.source, "noaa");
   assert.equal(ingest.archive.name, "gfs.idx");
   assert.equal(new TextDecoder().decode(ingest.archive.raw), "idx-bytes");
-  assert.equal(ingest.provenance.source, "gfs");
-  assert.ok(ingest.provenance.json instanceof Uint8Array);
-  const provenance = JSON.parse(new TextDecoder().decode(ingest.provenance.json));
-  assert.equal(provenance.source_url, "https://noaa.example/gfs.idx");
-  assert.equal(provenance.http_status, 200);
-  assert.equal(provenance.retrieved_ms, 1791849600000);
-  assert.equal(provenance.parser, "grib2-idx");
-  assert.equal(provenance.normalized_count, 2);
-  assert.equal(provenance.from_cache, true);
-  assert.deepEqual(provenance.attributes, [{ name: "method", value: "nearest-neighbour regrid to 0.25 deg" }, { name: "units", value: "m s-1" }]);
-  assert.deepEqual(Object.keys(provenance), Object.keys(provenance).slice().sort());
+  assert.deepEqual(ingest.provenance, {
+    source: "gfs",
+    record: {
+      SOURCE_URL: "https://noaa.example/gfs.idx", HTTP_STATUS: 200, ETAG: null, LAST_MODIFIED: null,
+      CONTENT_TYPE: null, RETRIEVED_MS: 9007199254740993n, PARSER: "grib2-idx", PARSER_VERSION: null,
+      SOURCE_SHA256: null, NORMALIZED_SHA256: null, NORMALIZED_COUNT: 2n, FROM_CACHE: true,
+    },
+    attributes: [
+      { NAME: "method", VALUE: "nearest-neighbour regrid to 0.25 deg" },
+      { NAME: "units", VALUE: "m s-1" },
+      { NAME: "method", VALUE: "retain source order" },
+    ],
+  });
   const { records, archive, provenance: _p, ...tags } = ingest;
   assert.deepEqual(tags, { schema: "WXF.fbs", provider_id: "noaa", source_name: "gfs", batch_id: "b1", license: "CC0-1.0", share_alike: true, reconcile: "current" });
   assert.deepEqual(request("storage.index_page"), { request: indexRequest });
@@ -840,6 +858,9 @@ async function syncGuest(host) {
 function workerGuest(harness) {
   return async (name) => {
     assert.equal(await harness.callExport(name), 0, name);
+    // Check the bytes that crossed the worker boundary, including refusals.
+    // A typed guest response alone cannot tell us if a host transcoded it.
+    assert.ok(isTypedHostCall(new Uint8Array(harness.buffer, SAB_HOSTCALL_DATA_OFFSET, 8)), name);
     const ptr = await harness.callExport("guest_out_ptr");
     const len = await harness.callExport("guest_out_len");
     const out = await harness.readMemory(ptr, len);
@@ -867,25 +888,42 @@ test("typed host adapters: RuntimeHost keeps one worker while storage services c
       assert.equal(await run(name), EXPECTED[name], name);
     }
     // Rebind the reader under the same guest. It reports the names, tags and values it actually decoded.
-    const readRows = (json, counts = {}) => {
-      host.registerCapability("storage_query", { ...reader, query_sandboxed: async () => ({ kind: "rows", json, ...counts }) });
+    const readRows = (answer) => {
+      host.registerCapability("storage_query", { ...reader, query_sandboxed: async () => ({ kind: "rows", ...answer }) });
       return run("t_sandboxed");
     };
-    assert.equal(await readRows('[{"2":9223372036854775807,"1":1.0},{"1":2e0,"2":-9223372036854775808}]'),
-      "1 1 2 2 2,1, i:9223372036854775807,f:1,i:-9223372036854775808,f:2,");
-    assert.equal(await readRows('[{"NAME":"a\\\":b","N":null},{"N":true,"NAME":"b"}]'),
-      "1 1 2 2 NAME,N, s:4:a,null,s:1:b,b:1,");
-    const malformedUtf8 = new TextEncoder().encode('[{"a":"x"}]');
-    malformedUtf8[7] = 0xff;
-    for (const [json, counts] of [
-      ['[{"a":1,"b":2},{"a":3}]'], ['[{"a":1},{"a":2,"b":3}]'], ['[{"a":1},{"b":2}]'],
-      ['[{"a":1},{"a":2,"\\u0061":3}]'], ['[{"":1}]'], ['[{"' + "é".repeat(128) + '":1}]'],
-      [malformedUtf8], ['[{"a":"\\ud800"}]'], ['[{"\\udc00":1}]'],
-      ['[{}]'], ['[{"a":[]}]'], ['[{"a":9223372036854775808}]'], ['[{"a":-9223372036854775809}]'],
-      ['[{"a":1e999}]'], ['[{"a":1}]', { rows: 2 }], ['[{"a":1}]', { columns: 2 }],
-      ["[]", { columns: -1 }], ["[]", { columns: 2 ** 32 }],
-    ]) assert.match(await readRows(json, counts), /^0 failed storage\.query_sandboxed: /, String(json));
-    assert.equal(await readRows("[]", { rows: 0, columns: 2 }), "1 1 0 0  ");
+    const i64 = (v) => ({ t: "i64", v });
+    const f64 = (v) => ({ t: "f64", v });
+    const str = (v) => ({ t: "str", v });
+    assert.equal(await readRows({
+      rows: 2, columns: ["2", "1"],
+      cells: [i64(9223372036854775807n), f64(1), i64(-9223372036854775808n), f64(2)],
+    }), "1 1 2 2 2,1, i:9223372036854775807,f:1,i:-9223372036854775808,f:2,");
+    assert.equal(await readRows({
+      rows: 2, columns: ["NAME", "N"], cells: [str('a":b'), { t: "null" }, str("b"), { t: "bool", v: true }],
+    }), "1 1 2 2 NAME,N, s:4:a,null,s:1:b,b:1,");
+    assert.equal(await readRows({
+      rows: 1, columns: ["B", "N"], cells: [{ t: "bytes", v: bytes(0, 255, 1) }, f64(-0)],
+    }), "1 1 1 2 B,N, x:00ff01,f:-0,");
+    const scalar = (cell) => ({ rows: 1, columns: ["a"], cells: [cell] });
+    const value = i64(1n);
+    for (const invalid of [
+      { rows: 2, columns: ["a", "b"], cells: [value, value, value] },
+      { rows: 2, columns: ["a"], cells: [value, value, value] },
+      { rows: 1, columns: ["a", "\u0061"], cells: [value, value] },
+      { ...scalar(value), columns: [""] }, { ...scalar(value), columns: ["é".repeat(128)] },
+      { ...scalar(value), columns: ["\udc00"] }, { ...scalar(value), columns: [1] },
+      { ...scalar(value), columns: 2 }, { ...scalar(value), rows: 2 }, { ...scalar(value), rows: -1 },
+      { ...scalar(value), rows: 0.5 }, { rows: 1, columns: [], cells: [] },
+      { rows: 1, columns: ["a"], json: '[{"a":1}]' },
+      scalar(str("\ud800")), scalar(str(bytes(0xff))), scalar(str([])),
+      scalar(i64(9223372036854775808n)), scalar(i64(-9223372036854775809n)), scalar(i64(1)),
+      scalar(f64(Infinity)), scalar(f64(NaN)), scalar(f64("2")), scalar({ t: "bool", v: 1 }),
+      scalar({ t: "bytes", v: "a" }), scalar({ t: "null", v: true }), scalar({ t: "list", v: [] }),
+      scalar(null), scalar(1), scalar({}),
+    ]) assert.match(await readRows(invalid), /^0 failed storage\.query_sandboxed: /);
+    assert.equal(await readRows({ rows: 0, columns: [], cells: [] }), "1 1 0 0  ");
+    assert.equal(await readRows({ rows: 0, columns: ["A", "B"], cells: [] }), "1 1 0 2 A,B, ");
     assert.equal(host.unregisterCapability("storage_query"), true);
     assert.ok(!host.listOperations().includes("storage.index_page"));
     await assert.rejects(readPage({ request: indexRequest }), { code: "host-capability-denied" });
@@ -914,6 +952,9 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
     const run = await syncGuest(host);
     for (const [name, expected] of Object.entries(EXPECTED)) assert.equal(await run(name), expected, `${label} ${name}`);
     assertRequests(a.calls);
+    const callCount = a.calls.length;
+    assert.match(await run("t_duplicate_provenance"), /^0 invalid-params storage\.ingest_with_source: /);
+    assert.equal(a.calls.length, callCount);
 
     // capability-gated (typed not-authorized), adapter-gated (unsupported), config defaults to {}
     const bare = await syncGuest(createHost({ capabilities: ["clock"], capabilityAdapters: { p2p: a.p2p } }));
@@ -987,6 +1028,17 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
         assert.deepEqual(a.calls.slice(first), [...requests]);
       } finally {
         await harness.destroy?.();
+      }
+      if (!split) {
+        // Even a buffer too small for an error frame must return a typed refusal.
+        const tiny = await createWorkerModuleHarness({ wasmSource: compilation.wasmBytes, host, maxHostcallResponseBytes: 8 });
+        try {
+          assert.equal(await tiny.callExport("t_sandboxed"), 0);
+          const out = await tiny.readMemory(await tiny.callExport("guest_out_ptr"), await tiny.callExport("guest_out_len"));
+          assert.match(new TextDecoder().decode(out), /^0 too-large /);
+        } finally {
+          await tiny.destroy();
+        }
       }
     }
   });

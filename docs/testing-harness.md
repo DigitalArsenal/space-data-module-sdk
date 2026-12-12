@@ -314,16 +314,21 @@ correctly but does not hard-fail the matrix on a specific libc randomness call.
 
 ### 8. The sync guest hostcall ABI is intentionally narrow
 
-The current `space_data_module_host` sync ABI is JSON-over-memory and only supports
-synchronous operations cleanly. That makes these capabilities practical for
-WASM guests today:
+A guest calls `space_data_module_host` synchronously. For typed hostcalls,
+the request and reply are SDS `$PIV` records. The worker harness posts the
+complete request and reads the response directly from shared memory. The
+controlling thread can await an adapter and encode the result or a refusal
+before waking the worker. A custom channel must forward the whole request,
+including its `typed` flag. See [storage services](browser-wasmedge-isomorphic.md#choosing-storage-on-the-host)
+for typed projection results and provenance.
+
+Without a worker, the adapter must complete synchronously. Examples include
 
 - `clock`
 - `schedule_cron`
 - `filesystem.resolvePath`
 
-These remain async host API capabilities today from a guest execution
-perspective:
+The worker harness can wait for asynchronous host operations, including
 
 - `network`
 - `http`
@@ -369,9 +374,9 @@ names. If you override reference behavior, do it with explicit
 `capabilityAdapters` keyed by canonical capability id rather than inventing a
 repo-local host API variant.
 
-This JSON-over-memory note applies only to the current sync `space_data_module_host` guest
-ABI. It is not the canonical FlatBuffer stream-ingest contract, which uses
-direct size-prefixed FlatBuffer frames and keeps payload bytes binary end-to-end.
+Untyped hostcalls use a separate value envelope with JSON control metadata.
+The canonical stream-ingest contract carries size-prefixed FlatBuffer
+frames and keeps payload bytes binary end to end.
 
 ## Strict Standalone WASI Target
 

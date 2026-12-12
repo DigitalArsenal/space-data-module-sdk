@@ -2057,17 +2057,43 @@ export interface StorageRecord {
   MaterializedAt?: number | bigint | string | Date;
   SourceTags?: { ProviderID?: string; SourceName?: string; BatchID?: string; ProducerPeerID?: string; License?: string };
 }
+/** The aligned HostOps.Provenance fields and the original ordered attribute list. */
+export interface StorageProvenance {
+  source: string;
+  record: {
+    SOURCE_URL: string | null;
+    HTTP_STATUS: number;
+    ETAG: string | null;
+    LAST_MODIFIED: string | null;
+    CONTENT_TYPE: string | null;
+    RETRIEVED_MS: bigint;
+    PARSER: string | null;
+    PARSER_VERSION: string | null;
+    SOURCE_SHA256: string | null;
+    NORMALIZED_SHA256: string | null;
+    NORMALIZED_COUNT: bigint;
+    FROM_CACHE: boolean;
+  } | null;
+  attributes: readonly { NAME: string | null; VALUE: string | null }[];
+}
+export type StorageSqlValue<Integer extends bigint | number | string = bigint> =
+  | { t: "null"; v?: null }
+  | { t: "bool"; v: boolean }
+  | { t: "i64"; v: Integer }
+  | { t: "f64"; v: number }
+  | { t: "str"; v: string }
+  | { t: "bytes"; v: Uint8Array };
 export interface StorageSqlRequest {
   sql: string;
-  params?: readonly (
-    | { t: "null" }
-    | { t: "bool"; v: boolean }
-    | { t: "i64"; v: number | string }
-    | { t: "f64"; v: number }
-    | { t: "str"; v: string }
-    | { t: "bytes"; v: Uint8Array }
-  )[];
+  params?: readonly StorageSqlValue<number | string>[];
   deliver?: "ref";
+}
+/** SQL projection order, with rows * columns.length tagged values in row-major order. */
+export interface StorageSqlRows {
+  kind: "rows";
+  rows: number;
+  columns: readonly string[];
+  cells: readonly StorageSqlValue[];
 }
 export interface StoragePage {
   rows: number;
@@ -2099,7 +2125,7 @@ export interface StorageOperations {
       content_key_id?: string; source_peer?: string; license?: string; license_url?: string;
       citation?: string; share_alike?: boolean; reconcile?: "duplicates" | "none" | "current";
       archive?: { source: string; name: string; raw: Uint8Array };
-      provenance?: { source: string; json: Uint8Array };
+      provenance?: StorageProvenance;
     },
     {
       inserted: number | bigint; schema?: string; batch_id?: string; archived?: string;
@@ -2116,7 +2142,7 @@ export interface StorageOperations {
   ];
   query_sandboxed: [
     StorageSqlRequest & { want?: "stream" | "rows" | "auto" },
-    (StorageStream & { kind?: "stream" }) | { kind: "rows"; rows?: number; columns?: number; json: string | Uint8Array },
+    (StorageStream & { kind?: "stream" }) | StorageSqlRows,
   ];
   query_surface: [
     Record<string, never>,
@@ -2856,15 +2882,21 @@ export function createWorkerModuleHarness(options: {
 export function createSabHostcallBuffer(options?: {
   maxResponseBytes?: number;
 }): SharedArrayBuffer;
+export type SabHostcallRequest =
+  | { operation: string; params?: unknown; typed?: false }
+  | { operation: string; params: Uint8Array; typed: true };
 export function createSabHostcallClientDispatch(options: {
   buffer: SharedArrayBuffer;
-  postRequest: (request: { operation: string; params: unknown }) => void;
+  postRequest: (request: SabHostcallRequest & { params: unknown }) => void;
   timeoutMs?: number;
-}): (operation: string, params?: unknown) => unknown;
+}): {
+  (operation: string, params?: unknown): unknown;
+  typedHostCall(operation: string, params: Uint8Array): Uint8Array;
+};
 export function createSabHostcallServer(options: {
   buffer: SharedArrayBuffer;
   dispatch: (operation: string, params: unknown) => Promise<unknown> | unknown;
-}): { handleRequest(request: { operation: string; params?: unknown }): Promise<void> };
+}): { handleRequest(request: SabHostcallRequest): Promise<void> };
 
 // --- FlatSQL partition store host I/O (T9; docs/isomorphic-pthreads.md) ---
 export const DEFAULT_FLATSQL_IO_CHUNK_BYTES: number;

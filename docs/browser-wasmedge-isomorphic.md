@@ -241,6 +241,37 @@ contains the size-prefixed `$QRP` page header, its padding and all record
 frames. Preserve cursors, bounds and filters. A bound adapter cannot
 override an explicit capability restriction.
 
+For `ingest_with_source`, keep the size-prefixed `records` stream and
+`archive.raw` source bytes intact. Optional `provenance` holds the source
+name, the decoded HostOps `record` and the ordered `attributes` list.
+The fields use their schema names. A missing string is `null`. Both
+`RETRIEVED_MS` and `NORMALIZED_COUNT` are `bigint`. If only attributes
+were supplied, `record` is `null`. Preserve repeated names and their order.
+Reject multiple provenance records for the same call.
+
+For a `query_sandboxed` projection return `StorageSqlRows`. Supply unique
+names in SQL projection order, even for aliases like `"2"` and `"1"`. The
+`cells` vector contains exactly `rows * columns.length` tagged values in
+row-major order. Use signed 64-bit `bigint` for `i64`, finite numbers for
+`f64` and `Uint8Array` for `bytes`. A zero-row result can still supply its
+column names.
+
+```ts
+import type { StorageSqlRows } from "space-data-module-sdk";
+
+const projection = {
+  kind: "rows",
+  rows: 1,
+  columns: ["sequence", "weight"],
+  cells: [{ t: "i64", v: 9007199254740993n }, { t: "f64", v: 1 }],
+} satisfies StorageSqlRows;
+```
+
+The [worker harness](testing-harness.md#8-the-sync-guest-hostcall-abi-is-intentionally-narrow)
+passes typed calls as SDS `$PIV` records. The host encodes the projection
+using the existing `columns` list and FlatSQL tagged `cells` port. These
+handler types apply to the JavaScript SDK hosts. The guest ABI is unchanged.
+
 Runtime support and publication policy differ. The flow compiler excludes
 `storage_write` from portable browser declarations. Use host-owned persistence
 for such flows. Keep the guest independent of the storage provider.

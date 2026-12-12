@@ -1,7 +1,7 @@
 // The Go node's capability operations that the SDK JS hosts (NodeHost, BrowserHost) serve through an embedder's
 // capability adapters: secrets, storage, p2p and node status. Each adapter method takes and returns the same
-// handler-shaped object the Go node's capability handler does (sdn-server internal/modulert/caps), except that bytes
-// are Uint8Array, never base64. typedDispatch.js maps them to and from the typed hostcall's records and frames.
+// operation fields as the guest. The JS storage services take Uint8Array payloads, typed provenance and ordered
+// SQL cells. typedDispatch.js maps them to and from the typed hostcall's records and frames.
 //
 //   capabilityAdapters: {
 //     secrets: { get, status, put, clear },                              // {id, username?, secret?}

@@ -14,3 +14,7 @@ The engine does not parse JSON, GeoJSON text, or WKT.
 
 `npm test` exercises this same binary schema, ingest, geometry query, and durable
 reopen path through the installed SDK tarball.
+
+To expose projected values to a module, follow the
+[storage adapter contract](../../docs/browser-wasmedge-isomorphic.md#choosing-storage-on-the-host).
+Keep the column names in projection order and preserve each SQL type.
