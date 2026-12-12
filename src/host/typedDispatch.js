@@ -447,6 +447,8 @@ const ADAPTERS = {
       return { result };
     },
   },
+  // One bare $QRP request. Preserve the entire size-prefixed page and its record stream.
+  "storage.index_page": { in: ({ raw }) => ({ request: raw.request }), out: (v) => streamAnswer(v) },
   "storage.flatsql_query_stream": { in: sqlRequest, out: (v) => streamAnswer(v) },
   "storage.flatsql_epoch_stream": { in: ({ params }) => withDeliver(lower(params), params), out: (v) => streamAnswer(v) },
   // want "stream" answers like flatsql_query_stream (KIND Stream); "rows" ({kind: "rows", json}) with list "columns"

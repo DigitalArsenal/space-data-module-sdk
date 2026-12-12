@@ -505,6 +505,7 @@ export const HOST_OPERATIONS = Object.freeze({
   "storage.delete": op("StorageDeleteParams", null, "storage_write"),
   "storage.expire": op("StorageExpireParams", "StorageExpireResult", "storage_write"),
   "storage.ingest_with_source": op("StorageIngestParams", "StorageIngestResult", "storage_ingest", { rawIn: ["records", "archive"], listsIn: { provenance: "Provenance", provenance_attributes: "ProvenanceAttribute" } }),
+  "storage.index_page": op(null, "StreamResult", "storage_query", { rawIn: ["request"], ...STREAM }),
   "storage.flatsql_query_stream": op("SqlStreamParams", "StreamResult", "storage_query", { ...SQL_IN, ...STREAM }),
   "storage.flatsql_epoch_stream": op("EpochStreamParams", "StreamResult", "storage_query", STREAM),
   "storage.query_sandboxed": op("SandboxQueryParams", "SandboxQueryResult", "storage_query", { ...SQL_IN, rawOut: ["stream", "cells"], listsOut: { columns: "TextValue" } }),

@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { WASI } from "node:wasi";
+import { Builder } from "flatbuffers";
+import { QRPT, qrpKind } from "spacedatastandards.org/lib/js/QRP/main.js";
 import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign as createSignature, verify as verifySignature } from "node:crypto";
 
 import { cleanupCompilation, compileModuleFromSource } from "../src/index.js";
+import { createRuntimeHost } from "../src/runtime-host/index.js";
 import { createNodeHost } from "../src/host/nodeHost.js";
 import { createBrowserHost } from "../src/host/browserHost.js";
 import { createNodeHostSyncHostcallBridge } from "../src/host/abi.js";
@@ -15,6 +18,16 @@ import { getWasmWallet } from "../src/utils/wasmCrypto.js";
 // option and from capability adapters shaped like the Go node's handlers (sdn-server internal/modulert/caps, bytes as
 // Uint8Array). Every list and raw port has to arrive - on the sync bridge (sync adapters) and through the worker
 // harness (async adapters).
+function indexFrame(kind) {
+  const b = new Builder(256);
+  const q = Object.assign(new QRPT(), { KIND: kind, SCHEMA_NAME: "CAT.fbs", CURSOR: "source-a", LIMIT: 2 });
+  if (kind === qrpKind.Request) b.finish(q.pack(b), "$QRP");
+  else b.finishSizePrefixed(q.pack(b), "$QRP");
+  return b.asUint8Array();
+}
+const indexRequest = indexFrame(qrpKind.Request);
+const indexPage = indexFrame(qrpKind.Page);
+
 const GUEST_SOURCE = `
 #include <cstdarg>
 #include <cstdio>
@@ -207,6 +220,13 @@ int t_ingest(void) {
   const auto* x = r.result<A::StorageIngestResult>("StorageIngestResult");
   return report("1 %s %s %llu %llu %llu %s %s", x->SCHEMA.str().c_str(), x->BATCH_ID.str().c_str(), u(x->INSERTED), u(x->RECONCILED_DUPLICATES),
                 u(x->RECONCILED_OLD_BATCHES), x->ARCHIVED.str().c_str(), x->PROVENANCE_FILE.str().c_str());
+}
+int t_index_page(void) {
+  const uint8_t request[] = {${indexRequest.join(",")}};
+  auto r = sdm_piv::call("storage.index_page", {sdm_piv::raw("request", request, sizeof request)});
+  FAILED(r);
+  const auto* x = r.result<A::StreamResult>("StreamResult");
+  return report("1 %llu %s", u(x->ROWS), hex(r.raw("stream")).c_str());
 }
 int t_sql_stream(void) {
   A::SqlStreamParams p{};
@@ -513,7 +533,7 @@ int t_topics(void) {
 }
 `;
 
-const METHODS = ["t_config", "t_big_config", "t_node", "t_secrets", "t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_sql_stream", "t_epoch", "t_sandboxed",
+const METHODS = ["t_config", "t_big_config", "t_node", "t_secrets", "t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_index_page", "t_sql_stream", "t_epoch", "t_sandboxed",
   "t_surface", "t_cache_key", "t_peers", "t_standards", "t_history", "t_latest", "t_status", "t_activity", "t_keyslot_sign", "t_secp256k1", "t_keyslot_unwrap",
   "t_protocol", "t_ipfs_cat", "t_ipfs_dag", "t_ipfs_ls", "t_ipfs_pins", "t_ipfs_id", "t_ipfs_swarm", "t_topics", "guest_out_ptr", "guest_out_len"];
 const GRANTED = ["secrets", "storage_query", "storage_write", "storage_ingest", "p2p_read", "node_status_read", "node_activity_read"];
@@ -576,6 +596,7 @@ function adapters(wrap) {
       delete: method("storage.delete", () => true),
       expire: method("storage.expire", () => ({ deleted: 12, missing: 1, capped: false })),
       ingest_with_source: method("storage.ingest_with_source", () => ({ schema: "WXF.fbs", inserted: 2, batch_id: "b1", reconciled_old_batches: 3, reconciled_duplicates: 0, archived: "/raw/noaa/2026-10-13/gfs.idx", provenance: "/raw/provenance/gfs/p.json" })),
+      index_page: method("storage.index_page", () => ({ rows: 0, columns: 0, stream: indexPage })),
       flatsql_query_stream: method("storage.flatsql_query_stream", () => ({ rows: 2, columns: 1, stream: bytes(9, 9, 9, 9) })),
       flatsql_epoch_stream: method("storage.flatsql_epoch_stream", () => ({ rows: 5, columns: 1, ref: { token: 42, size: 1000, frames: 5, fnv1a64: "00ff00ff00ff00ff" } })),
       query_sandboxed: method("storage.query_sandboxed", () => ({ kind: "rows", rows: 2, columns: 2, json: new TextEncoder().encode('[{"NAME":"a","N":1},{"NAME":"' + "y".repeat(300) + '","N":2.5}]') })),
@@ -618,6 +639,7 @@ const EXPECTED = {
   t_delete: "1",
   t_expire: "1 12 1 0",
   t_ingest: "1 WXF.fbs b1 2 0 3 /raw/noaa/2026-10-13/gfs.idx /raw/provenance/gfs/p.json",
+  t_index_page: `1 0 ${Buffer.from(indexPage).toString("hex")}`,
   t_sql_stream: "1 2 1 0 09090909",
   t_epoch: "1 5 1 1 42 1000 5 00ff00ff00ff00ff 0",
   t_sandboxed: "1 1 2 2 NAME,N, s:1:a,i:1,s:300:y,f:2.5,",
@@ -663,6 +685,7 @@ function assertRequests(calls) {
   assert.deepEqual(Object.keys(provenance), Object.keys(provenance).slice().sort());
   const { records, archive, provenance: _p, ...tags } = ingest;
   assert.deepEqual(tags, { schema: "WXF.fbs", provider_id: "noaa", source_name: "gfs", batch_id: "b1", license: "CC0-1.0", share_alike: true, reconcile: "current" });
+  assert.deepEqual(request("storage.index_page"), { request: indexRequest });
   assert.deepEqual(request("storage.flatsql_query_stream"), {
     sql: "SELECT data FROM OMM WHERE NORAD_CAT_ID > ? AND OBJECT = ?",
     params: [{ t: "i64", v: "9007199254740993" }, { t: "str", v: "OMM" }, { t: "f64", v: 1.5 }, { t: "bool", v: true }, { t: "null" },
@@ -814,12 +837,52 @@ async function syncGuest(host) {
   };
 }
 
+function workerGuest(harness) {
+  return async (name) => {
+    assert.equal(await harness.callExport(name), 0, name);
+    const ptr = await harness.callExport("guest_out_ptr");
+    const len = await harness.callExport("guest_out_len");
+    const out = await harness.readMemory(ptr, len);
+    return new TextDecoder().decode(out instanceof Uint8Array ? out : new Uint8Array(out));
+  };
+}
+
+test("typed host adapters: RuntimeHost keeps one worker while storage services change", async () => {
+  const a = adapters(async (v) => v);
+  const { write, delete: remove, expire, ingest_with_source, ...reader } = a.storage;
+  const host = createRuntimeHost({ capabilities: {
+    storage_write: { write, delete: remove, expire },
+    storage_query: reader,
+    storage_ingest: { ingest_with_source },
+  } });
+  const harness = await createWorkerModuleHarness({ wasmSource: compilation.wasmBytes, host });
+  const run = workerGuest(harness);
+  try {
+    const operations = Object.keys(a.storage).map((method) => `storage.${method}`).sort();
+    assert.deepEqual(host.listOperations(), operations);
+    for (const name of ["t_write", "t_query", "t_delete", "t_expire", "t_ingest", "t_index_page",
+      "t_sql_stream", "t_epoch", "t_sandboxed", "t_surface", "t_cache_key"]) {
+      assert.equal(await run(name), EXPECTED[name], name);
+    }
+    assert.equal(host.unregisterCapability("storage_query"), true);
+    assert.ok(!host.listOperations().includes("storage.index_page"));
+    assert.match(await run("t_index_page"), /^0 not-authorized /);
+    assert.equal(await run("t_write"), EXPECTED.t_write);
+    const replacement = adapters(async (v) => v);
+    host.registerCapability("storage", replacement.storage);
+    assert.equal(await run("t_index_page"), EXPECTED.t_index_page);
+    assert.deepEqual(replacement.calls, [["storage.index_page", { request: indexRequest }]]);
+  } finally {
+    await harness.destroy?.();
+  }
+});
+
 for (const [label, createHost] of Object.entries(HOSTS)) {
   test(`typed host adapters: ${label} answers the node's operations on the sync bridge, every list and raw port`, async () => {
     const a = adapters((v) => v);
     const host = createHost({ capabilities: GRANTED, config: CONFIG, capabilityAdapters: { node: a.node, secrets: a.secrets, storage: a.storage, p2p: a.p2p } });
     assert.ok(host.listOperations().includes("plugin.getConfig"));
-    for (const op of ["storage.expire", "p2p.latest_dataset", "node_status_read.status", "secrets.get", "node.peerId"]) assert.ok(host.listOperations().includes(op), op);
+    for (const op of ["storage.expire", "storage.index_page", "p2p.latest_dataset", "node_status_read.status", "secrets.get", "node.peerId"]) assert.ok(host.listOperations().includes(op), op);
     const run = await syncGuest(host);
     for (const [name, expected] of Object.entries(EXPECTED)) assert.equal(await run(name), expected, `${label} ${name}`);
     assertRequests(a.calls);
@@ -827,7 +890,12 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
     // capability-gated (typed not-authorized), adapter-gated (unsupported), config defaults to {}
     const bare = await syncGuest(createHost({ capabilities: ["clock"], capabilityAdapters: { p2p: a.p2p } }));
     assert.match(await bare("t_peers"), /^0 not-authorized /);
+    assert.match(await bare("t_index_page"), /^0 not-authorized /);
     assert.equal(await bare("t_config"), "1 0 ||0|0|0 0 0 0 0");
+    const noGrants = await syncGuest(createHost({ capabilities: [], storage: a.storage }));
+    for (const op of ["t_index_page", "t_write", "t_ingest"]) {
+      assert.match(await noGrants(op), /^0 not-authorized /, op);
+    }
     // a config the encoder has no kind for is a typed failure, not a trap
     assert.match(await (await syncGuest(createHost({ config: { mixed: [1, "a"] } })))("t_config"), /^0 failed plugin.getConfig: ModuleConfig: mixed mixes value kinds/);
     const noAdapter = await syncGuest(createHost({ capabilities: GRANTED }));
@@ -868,13 +936,7 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
         node: a.node, secrets: a.secrets, p2p: a.p2p, ...storage,
       } });
       const harness = await createWorkerModuleHarness({ wasmSource: compilation.wasmBytes, host });
-      const run = async (name) => {
-        assert.equal(await harness.callExport(name), 0, name);
-        const ptr = await harness.callExport("guest_out_ptr");
-        const len = await harness.callExport("guest_out_len");
-        const out = await harness.readMemory(ptr, len);
-        return new TextDecoder().decode(out instanceof Uint8Array ? out : new Uint8Array(out));
-      };
+      const run = workerGuest(harness);
       try {
         for (const [name, expected] of Object.entries(EXPECTED)) assert.equal(await run(name), expected, `${label} ${name}`);
         assertRequests(a.calls);

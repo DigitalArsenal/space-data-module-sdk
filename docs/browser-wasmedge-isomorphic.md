@@ -171,24 +171,30 @@ The browser edge shims map host capabilities onto browser-native surfaces:
 - `clock`, `random`, `timers`, `schedule_cron`, `context_*`, `crypto_*`:
   browser-native implementations in the browser host adapter
 
-These are host shims, not raw WasmEdge socket imports. When an embedding host
-needs to override the reference behavior, pass `capabilityAdapters` keyed by
-the canonical capability ids. That same generic async capability boundary is
-shared by `BrowserHost`, `NodeHost`, `createRuntimeHost()`, `loadModule(...)`,
-and `createBrowserModuleHarness(...)`.
+The reference hosts accept `capabilityAdapters` keyed by canonical
+capability IDs. A loader or module harness can use a configured host.
+The standalone `createRuntimeHost({ capabilities })` takes a registry of
+services. In this registry, registering a service grants access to it.
+Register `storage`, or register `storage_query`, `storage_write` and
+`storage_ingest` independently. Guests always call `storage.<method>`.
+Removing a service takes effect on the next call, including on a retained
+worker. Don't register the shared service when restricting access by role.
 
 ### Choosing storage on the host
 
-A module declares the storage operations it needs. The host grants those
-capabilities separately and binds adapters once. Installing an adapter grants
-no access. In both `NodeHost` and `BrowserHost`, supply one `storage` service
+A module declares the storage operations it needs. In `NodeHost` and
+`BrowserHost` the embedding application grants capabilities separately from
+binding an adapter. Always pass an explicit `capabilities` list. An empty
+list denies storage on both hosts. Without the list, `BrowserHost` grants
+all supported capabilities by default. `NodeHost` uses explicit grants or
+manifest capabilities and otherwise grants none. Supply one `storage` service
 directly or as `capabilityAdapters.storage`. To use distinct services, supply
 capability-specific adapters instead. Selection is per operation, in that order.
 
 | Capability | Methods on the bound service |
 | --- | --- |
 | `storage_write` | `write`, `delete`, `expire` |
-| `storage_query` | `query`, `flatsql_query_stream`, `flatsql_epoch_stream`, `query_sandboxed`, `query_surface`, `flatsql_cache_key` |
+| `storage_query` | `query`, `index_page`, `flatsql_query_stream`, `flatsql_epoch_stream`, `query_sandboxed`, `query_surface`, `flatsql_cache_key` |
 | `storage_ingest` | `ingest_with_source` |
 
 ```js
@@ -204,6 +210,15 @@ const host = createBrowserHost(options); // createNodeHost uses the same options
 ```
 
 Service methods receive one parameter object and return their typed result.
+For `index_page({ request })`, the request is the original bare SDS `$QRP`
+request as a `Uint8Array`. Return `{ rows, columns, stream }`. The stream
+contains the size-prefixed `$QRP` page header, its padding and all record
+frames. Preserve cursors, bounds and filters. A bound adapter cannot
+override an explicit capability restriction.
+
+Runtime support and publication policy differ. The flow compiler excludes
+`storage_write` from portable browser declarations. Use host-owned persistence
+for such flows. Keep the guest independent of the storage provider.
 A service may also implement `invoke(method, params)`. Keep byte fields as
 `Uint8Array`. Use a worker harness when the service is asynchronous. A missing
 service or denied capability fails the request. A write never switches to a

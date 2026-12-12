@@ -997,6 +997,8 @@ export function createFlatSqlRuntimeStore(options?: FlatSqlRuntimeStoreOptions):
 export function createRuntimeRegionStore(): RuntimeRegionStore;
 export function createModuleRegistry(): RuntimeModuleRegistry;
 export function createRuntimeHost(options?: {
+  /** Registration grants access to the registered operations. Storage uses one service or separate read/write/ingest services. */
+  capabilities?: Record<string, HostServiceAdapter> | Map<string, HostServiceAdapter>;
   rowStore?: FlatSqlRuntimeStoreOptions;
   rows?: FlatSqlRuntimeStore;
   regions?: RuntimeRegionStore;

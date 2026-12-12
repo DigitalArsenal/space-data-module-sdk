@@ -1,3 +1,4 @@
+import { callServiceAdapter, storageService, STORAGE_GRANTS, STORAGE_ROUTES } from "../host/adapterOperations.js";
 import { createFlatSqlRuntimeStore } from "./flatsqlRuntimeStore.js";
 import { createFlatBufferStreamIngestor } from "./flatbufferStreamIngestor.js";
 import {
@@ -68,7 +69,12 @@ function createCapabilityRegistry(capabilities = {}) {
 
 function listCapabilityOperations(capabilities) {
   const operations = new Set();
+  for (const [op, route] of Object.entries(STORAGE_ROUTES)) {
+    const service = storageService(route, (id) => capabilities.get(id));
+    if (typeof service?.[route.method] === "function" || typeof service?.invoke === "function") operations.add(op);
+  }
   for (const [capabilityId, adapter] of capabilities.entries()) {
+    if (capabilityId === "storage" || STORAGE_GRANTS.includes(capabilityId)) continue;
     if (!adapter || typeof adapter !== "object") {
       continue;
     }
@@ -162,6 +168,15 @@ export function createRuntimeHost(options = {}) {
         separator >= 0 ? normalized.slice(0, separator) : normalized;
       const methodId =
         separator >= 0 ? normalized.slice(separator + 1) : "invoke";
+      // The registry combines grants and implementations. Use the same
+      // operation names as typed guests, including after a rebind.
+      if (capabilityId === "storage" || STORAGE_GRANTS.includes(capabilityId)) {
+        const route = STORAGE_ROUTES[normalized];
+        if (!route) throw new Error(`Unknown storage operation "${operation}".`);
+        const service = storageService(route, (id) => capabilities.get(id));
+        if (!service) throw Object.assign(new Error(`Missing ${route.capability} adapter.`), { code: "host-capability-denied" });
+        return callServiceAdapter(service, route.adapter, route.method, params);
+      }
       const adapter = capabilities.get(capabilityId);
       if (!adapter || typeof adapter !== "object") {
         throw new Error(`Runtime host capability "${capabilityId}" is not registered.`);

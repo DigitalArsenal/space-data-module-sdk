@@ -755,7 +755,7 @@ export class BrowserHost {
     // storage.delete {schema, cid}; pubsub.publish {topic, data:utf8};
     // pubsub.subscribe/unsubscribe {topic}; pubsub.list_topics {} -> {topics}.
     // The storage adapter's other methods (storage.expire, ingest_with_source,
-    // flatsql_query_stream, flatsql_epoch_stream, query_sandboxed,
+    // index_page, flatsql_query_stream, flatsql_epoch_stream, query_sandboxed,
     // query_surface, flatsql_cache_key) are served by serveAdapterOperation()
     // with the same handler shapes: record streams, archives, provenance JSON
     // and answered streams ({rows, columns, stream: Uint8Array} or
