@@ -3308,8 +3308,15 @@ export interface FlowNodeState {
 }
 
 export interface FlowIngressState {
+  /** Accepted trigger arrivals since reset, counted once per enqueue. */
   totalReceived: bigint;
+  /** Trigger drops since reset. */
   totalDropped: bigint;
+  /**
+   * Arrivals with at least one direct trigger binding still queued. Fan-out
+   * counts once until the final copy leaves its queue. In-flight invocations,
+   * downstream frames and yielded backlog are tracked separately.
+   */
   queuedFrames: number;
 }
 

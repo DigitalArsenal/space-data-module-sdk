@@ -29,6 +29,7 @@ import {
 } from "../src/flow/flowCompiler.js";
 import { decodeFlowProgram } from "../src/flow/flowCodec.js";
 import { createFlowRuntimeHost } from "../src/flow/flowRuntimeHost.js";
+import { encodeTimerTick } from "../src/standards/runtimeContracts.js";
 import { createIsomorphicFlowRuntimeHost } from "../src/flow/isomorphicFlowHost.js";
 import { normalizeManifestForSdnFlow } from "../src/flow/normalize.js";
 import {
@@ -3779,22 +3780,121 @@ test('flow check preserves sequential WASI and promotes only an actual threaded 
   }
 });
 
-test('flow compile keeps an all-sequential WASI artifact self-contained and runnable', async t=> {
-  if(!wasiThreadsAvailable()) {t.skip('WASI compiler unavailable');return;}
-  const manifest={...producerDependency.manifest,pluginId:'test.flow.sequential-guest',
-    sequentialJustification:{kind:'pure-transform',detail:'This fixture returns without spawning a worker or accessing shared state.'},
-    methods:[{methodId:'sequential_tick',displayName:'Sequential tick',inputPorts:[port('request',{typeSets:[typedTypeSet('request','Request.fbs','RQST')]})],outputPorts:[],maxBatch:1,drainPolicy:'single-shot'}],schemasUsed:[],abiVersion:1};
-  const compilation=await compileModuleFromSource({manifest,sourceCode:'extern "C" int sequential_tick(void) { return 0; }',language:'c++',threadModel:ModuleThreadModel.WASI_SEQUENTIAL,catalog:catalogForManifests(manifest),keepTempDir:true});
-  t.after(()=>cleanupCompilation(compilation));
-  const dependency={pluginId:manifest.pluginId,manifest,normalized:normalizeManifestForSdnFlow(manifest),guestLink:{objectBytes:compilation.guestLink.objectBytes,metadata:{symbolPrefix:compilation.guestLink.symbolPrefix,methodSymbols:compilation.guestLink.methodSymbols,threadModel:compilation.guestLink.threadModel,capabilities:[]}},wasmPath:compilation.outputPath};
-  const result=await compileFlowProgram({flow:singleNodeFlow(dependency,{capabilities:[]}),dependencies:dependencyMap(dependency),catalog:catalogForManifests(manifest)});
-  assert.equal(result.check.threadModel,'wasi-sequential');
-  assert.equal(result.artifact.threadModel,'wasi-sequential');
-  assert.match(result.artifact.compiler,/wasi-sequential/);
-  assertSequentialArtifact(result.wasmBytes,{source:'sequential-flow-regression'});
-  const host=await createFlowRuntimeHost({wasmSource:result.wasmBytes});
-  assert.ok(!WebAssembly.Module.imports(new WebAssembly.Module(result.wasmBytes)).some(entry=>entry.kind==='memory'));
-  const before=host.memory.buffer.byteLength;host.memory.grow(1);
-  assert.equal(host.memory.buffer.byteLength,before+65536);
-  assert.equal(host.dependencyCount,1);
+test("flow compile keeps an all-sequential WASI artifact self-contained and runnable", async (t) => {
+  if (!wasiThreadsAvailable()) { t.skip("WASI compiler unavailable"); return; }
+  const pluginId = "test.flow.sequential-guest";
+  const request = (name) => port(name, { typeSets: [typedTypeSet(name, "TimerTick.fbs", "TICK")] });
+  const manifest = {
+    ...producerDependency.manifest,
+    pluginId,
+    sequentialJustification: { kind: "pure-transform", detail: "This fixture forwards frames serially without spawning workers." },
+    methods: [
+      { methodId: "produce", displayName: "Forward", inputPorts: [request("request")],
+        outputPorts: [request("stream")], maxBatch: 1, drainPolicy: "single-shot" },
+      { methodId: "consume", displayName: "Join", inputPorts: [request("stream"), request("copy"), request("release")],
+        outputPorts: [request("done")], maxBatch: 1, drainPolicy: "single-shot" },
+    ],
+    schemasUsed: [],
+    abiVersion: 1,
+  };
+  const sourceCode = `
+#include "space_data_module_invoke.h"
+#include <string.h>
+extern "C" int produce(void) {
+  const auto* in = plugin_get_input_frame(0);
+  if (!in || !in->payload_length) return 1;
+  return plugin_push_output("stream", "TimerTick.fbs", "TICK", in->payload, in->payload_length) < 0;
+}
+extern "C" int consume(void) {
+  if (plugin_get_input_count() != 3) return 2;
+  const plugin_input_frame_t *stream = nullptr, *copy = nullptr;
+  for (int i = 0; i < 3; ++i) {
+    const auto* in = plugin_get_input_frame(i);
+    if (!strcmp(in->port_id, "stream")) stream = in;
+    if (!strcmp(in->port_id, "copy")) copy = in;
+  }
+  if (!stream || !copy || stream->payload_length != copy->payload_length ||
+      memcmp(stream->payload, copy->payload, copy->payload_length)) return 3;
+  return plugin_push_output("done", "TimerTick.fbs", "TICK", stream->payload, stream->payload_length) < 0;
+}
+`;
+  const catalog = catalogForManifests(manifest);
+  const compilation = await compileModuleFromSource({
+    manifest, sourceCode, language: "c++", threadModel: ModuleThreadModel.WASI_SEQUENTIAL, catalog, keepTempDir: true,
+  });
+  t.after(() => cleanupCompilation(compilation));
+  const { objectBytes, symbolPrefix, methodSymbols, threadModel } = compilation.guestLink;
+  const dependency = {
+    pluginId, manifest, normalized: normalizeManifestForSdnFlow(manifest),
+    guestLink: { objectBytes, metadata: { symbolPrefix, methodSymbols, threadModel, capabilities: [] } },
+    wasmPath: compilation.outputPath,
+  };
+  const flow = makeFlow({
+    nodes: [
+      { nodeId: "producer", pluginId, methodId: "produce", kind: "transform", capabilities: [] },
+      { nodeId: "consumer", pluginId, methodId: "consume", kind: "transform", capabilities: [] },
+      { nodeId: "egress", pluginId: "test.sink", methodId: "collect", kind: "sink" },
+    ],
+    triggers: [{ triggerId: "start", kind: "manual" }, { triggerId: "release", kind: "manual" }],
+    triggerBindings: [
+      { triggerId: "start", targetNodeId: "producer", targetPortId: "request" },
+      { triggerId: "start", targetNodeId: "consumer", targetPortId: "copy" },
+      { triggerId: "release", targetNodeId: "consumer", targetPortId: "release" },
+    ],
+    requiredPlugins: [pluginId],
+  });
+  const result = await compileFlowProgram({ flow, dependencies: dependencyMap(dependency), catalog });
+  assert.equal(result.check.threadModel, "wasi-sequential");
+  assert.equal(result.artifact.threadModel, "wasi-sequential");
+  assert.match(result.artifact.compiler, /wasi-sequential/);
+  assertSequentialArtifact(result.wasmBytes, { source: "sequential-flow-regression" });
+  const host = await createFlowRuntimeHost({ wasmSource: result.wasmBytes });
+  assert.ok(!WebAssembly.Module.imports(new WebAssembly.Module(result.wasmBytes)).some(entry => entry.kind === "memory"));
+  const before = host.memory.buffer.byteLength;
+  host.memory.grow(1);
+  assert.equal(host.memory.buffer.byteLength, before + 65536);
+  assert.equal(host.dependencyCount, 1);
+
+  // The first branch drains while the second still waits for its release.
+  // Each exchange reuses the host, guest, and external frame ID without reset.
+  const outputs = [];
+  const handlers = { "test.sink:collect": ({ frames }) => {
+    outputs.push(...frames.map(f => [...f.bytes]));
+    return { statusCode: 0 };
+  } };
+  for (let n = 1; n <= 3; n++) {
+    const bytes = encodeTimerTick({ triggerId: "start", sequence: n });
+    assert.equal(host.enqueueTriggerFrame(0, { portId: "request", bytes, frameId: 42n }), 2);
+    assert.equal(host.getIngressState(0).queuedFrames, 1);
+    assert.equal((await host.drain(handlers)).nodesInvoked, 1);
+    assert.equal(host.getNodeState(0).queuedFrames, 0);
+    assert.equal(host.getNodeState(1).queuedFrames, 2);
+    assert.equal(host.getIngressState(0).queuedFrames, 1);
+    assert.equal(outputs.length, n - 1);
+    host.enqueueTrigger(1);
+    assert.equal(host.getIngressState(1).queuedFrames, 1);
+    const run = await host.drain(handlers);
+    assert.equal(run.handlersSkipped, 0);
+    assert.equal(run.nodesInvoked, 2);
+    assert.equal(outputs.length, n);
+    assert.deepEqual(outputs[n - 1], [...bytes]);
+    for (let i = 0; i < host.triggerCount; i++) {
+      assert.deepEqual(host.getIngressState(i), { totalReceived: BigInt(n), totalDropped: 0n, queuedFrames: 0 });
+    }
+    for (let i = 0; i < host.nodeCount; i++) {
+      assert.equal(host.getNodeState(i).queuedFrames, 0);
+      assert.equal(host.getNodeState(i).invocationCount, BigInt(n));
+    }
+    assert.equal((await host.drain(handlers)).iterations, 0);
+  }
+
+  // Reset discards all pending copies and clears both counters.
+  for (let n = 4; n <= 5; n++) {
+    const bytes = encodeTimerTick({ triggerId: "start", sequence: n });
+    host.enqueueTriggerFrame(0, { portId: "request", bytes });
+  }
+  assert.equal(host.getIngressState(0).queuedFrames, 2);
+  host.resetState();
+  assert.deepEqual(host.getIngressState(0), { totalReceived: 0n, totalDropped: 0n, queuedFrames: 0 });
+  assert.equal((await host.drain(handlers)).iterations, 0);
 });

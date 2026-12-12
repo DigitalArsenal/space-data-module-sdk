@@ -344,6 +344,20 @@ struct QueuedFrame {
   uint8_t mutability = kFlowImmutable;
   uint8_t tracks_external_lifetime = 0;
 
+  // Only direct trigger deliveries participate in ingress depth. A routed
+  // output starts a new frame even when it shares the input's payload.
+  FlowIngressRuntimeStateC *ingress = nullptr;
+  std::shared_ptr<uint32_t> pending_bindings;
+
+  void leave_queue() {
+    if (!ingress) return;
+    if (!pending_bindings || --*pending_bindings == 0) {
+      --ingress->queued_frames;
+    }
+    ingress = nullptr;
+    pending_bindings.reset();
+  }
+
   const uint8_t *data() const {
     if (!storage || payload_size == 0) return nullptr;
     return storage->bytes.data() + payload_offset;
@@ -1057,6 +1071,7 @@ FLOW_EXPORT int32_t space_data_module_runtime_begin_node_invocation(int32_t node
   uint32_t count = 0;
   auto &queue = g_queues[node];
   while (count < budget && !queue.empty()) {
+    queue.front().leave_queue();
     g_current_owned[count] = static_cast<QueuedFrame &&>(queue.front());
     queue.erase(queue.begin());
     count++;
@@ -1175,8 +1190,11 @@ FLOW_EXPORT void space_data_module_runtime_complete_node_invocation(int32_t node
 }
 
 static void flow_enqueue_binding(const FlowTriggerBinding &binding,
-                                 const FlowFrameDescriptorC *descriptor) {
+                                 const FlowFrameDescriptorC *descriptor,
+                                 const std::shared_ptr<uint32_t> &pending_bindings) {
   QueuedFrame frame;
+  frame.ingress = &g_ingress_states[binding.trigger_index];
+  frame.pending_bindings = pending_bindings;
   frame.port = binding.port;
   if (descriptor != nullptr) {
     const uint8_t *payload = descriptor->size > 0
@@ -1223,14 +1241,37 @@ static void flow_enqueue_binding(const FlowTriggerBinding &binding,
       flow_node_is_ready(binding.target_node) ? 1 : 0;
 }
 
+// Validate the entire fan-out before delivering any copy. Both trigger APIs
+// count one logical arrival. Its last waiting binding retires that arrival,
+// including when a required port delays one branch across several drains.
+static int32_t flow_enqueue_trigger_bindings(uint32_t trigger_index,
+                                           const FlowFrameDescriptorC *fd) {
+  uint32_t targets = 0;
+  for (uint32_t b = 0; b < FLOW_TRIGGER_BINDING_COUNT; b++) {
+    if (g_trigger_bindings[b].trigger_index != trigger_index) continue;
+    if (fd && fd->type_descriptor_idx != kInvalidIndex &&
+        !flow_binding_accepts_descriptor(b, fd->type_descriptor_idx, fd->wire_format)) {
+      g_routing_state.rejected_frames++;
+      return -53;
+    }
+    ++targets;
+  }
+  // The common single-target path needs no allocation for accounting.
+  std::shared_ptr<uint32_t> pending_bindings;
+  if (targets > 1) pending_bindings = std::make_shared<uint32_t>(targets);
+  for (uint32_t b = 0; b < FLOW_TRIGGER_BINDING_COUNT; b++) {
+    if (g_trigger_bindings[b].trigger_index != trigger_index) continue;
+    flow_enqueue_binding(g_trigger_bindings[b], fd, pending_bindings);
+  }
+  auto &state = g_ingress_states[trigger_index];
+  ++state.total_received;
+  if (targets) ++state.queued_frames;
+  return static_cast<int32_t>(targets);
+}
+
 FLOW_EXPORT void space_data_module_runtime_enqueue_trigger_frames(int32_t trigger_index) {
   if (trigger_index < 0 || static_cast<uint32_t>(trigger_index) >= FLOW_TRIGGER_COUNT) return;
-  for (uint32_t b = 0; b < FLOW_TRIGGER_BINDING_COUNT; b++) {
-    if (g_trigger_bindings[b].trigger_index != static_cast<uint32_t>(trigger_index)) continue;
-    flow_enqueue_binding(g_trigger_bindings[b], nullptr);
-  }
-  g_ingress_states[trigger_index].total_received++;
-  g_ingress_states[trigger_index].queued_frames++;
+  flow_enqueue_trigger_bindings(static_cast<uint32_t>(trigger_index), nullptr);
 }
 
 FLOW_EXPORT int32_t space_data_module_runtime_enqueue_trigger_frame(int32_t trigger_index,
@@ -1278,27 +1319,7 @@ FLOW_EXPORT int32_t space_data_module_runtime_enqueue_trigger_frame(int32_t trig
       }
     }
   }
-  for (uint32_t b = 0; b < FLOW_TRIGGER_BINDING_COUNT; b++) {
-    if (g_trigger_bindings[b].trigger_index !=
-        static_cast<uint32_t>(trigger_index)) {
-      continue;
-    }
-    if (fd->type_descriptor_idx != kInvalidIndex &&
-        !flow_binding_accepts_descriptor(b, fd->type_descriptor_idx,
-                                         fd->wire_format)) {
-      g_routing_state.rejected_frames++;
-      return -53;
-    }
-  }
-  uint32_t enqueued = 0;
-  for (uint32_t b = 0; b < FLOW_TRIGGER_BINDING_COUNT; b++) {
-    if (g_trigger_bindings[b].trigger_index != static_cast<uint32_t>(trigger_index)) continue;
-    flow_enqueue_binding(g_trigger_bindings[b], fd);
-    enqueued++;
-  }
-  g_ingress_states[trigger_index].total_received++;
-  g_ingress_states[trigger_index].queued_frames++;
-  return static_cast<int32_t>(enqueued);
+  return flow_enqueue_trigger_bindings(static_cast<uint32_t>(trigger_index), fd);
 }
 
 FLOW_EXPORT uint32_t space_data_module_runtime_get_node_dispatch_descriptors(void) {
