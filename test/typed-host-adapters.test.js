@@ -599,7 +599,7 @@ function adapters(wrap) {
       index_page: method("storage.index_page", () => ({ rows: 0, columns: 0, stream: indexPage })),
       flatsql_query_stream: method("storage.flatsql_query_stream", () => ({ rows: 2, columns: 1, stream: bytes(9, 9, 9, 9) })),
       flatsql_epoch_stream: method("storage.flatsql_epoch_stream", () => ({ rows: 5, columns: 1, ref: { token: 42, size: 1000, frames: 5, fnv1a64: "00ff00ff00ff00ff" } })),
-      query_sandboxed: method("storage.query_sandboxed", () => ({ kind: "rows", rows: 2, columns: 2, json: new TextEncoder().encode('[{"NAME":"a","N":1},{"NAME":"' + "y".repeat(300) + '","N":2.5}]') })),
+      query_sandboxed: method("storage.query_sandboxed", () => ({ kind: "rows", rows: 2, columns: 2, json: new TextEncoder().encode('[{"NAME":"a","N":1},{"N":2.5,"NAME":"' + "y".repeat(300) + '"}]') })),
       query_surface: method("storage.query_surface", () => ({ tables: [{ name: "WXF", kind: "table", source: "records", records: 10, columns: ["CID", { name: "EPOCH", placeholder: true }] }], caps: { timeout_ms: 5000, max_rows: 1000, max_bytes: 1048576 } })),
       flatsql_cache_key: method("storage.flatsql_cache_key", (p) => ({ key: `ck-${p.schema_name}-${p.format}-${p.projection.join(",")}` })),
     },
@@ -864,6 +864,26 @@ test("typed host adapters: RuntimeHost keeps one worker while storage services c
       "t_sql_stream", "t_epoch", "t_sandboxed", "t_surface", "t_cache_key"]) {
       assert.equal(await run(name), EXPECTED[name], name);
     }
+    // Rebind the reader under the same guest. It reports the names, tags and values it actually decoded.
+    const readRows = (json, counts = {}) => {
+      host.registerCapability("storage_query", { ...reader, query_sandboxed: async () => ({ kind: "rows", json, ...counts }) });
+      return run("t_sandboxed");
+    };
+    assert.equal(await readRows('[{"2":9223372036854775807,"1":1.0},{"1":2e0,"2":-9223372036854775808}]'),
+      "1 1 2 2 2,1, i:9223372036854775807,f:1,i:-9223372036854775808,f:2,");
+    assert.equal(await readRows('[{"NAME":"a\\\":b","N":null},{"N":true,"NAME":"b"}]'),
+      "1 1 2 2 NAME,N, s:4:a,null,s:1:b,b:1,");
+    const malformedUtf8 = new TextEncoder().encode('[{"a":"x"}]');
+    malformedUtf8[7] = 0xff;
+    for (const [json, counts] of [
+      ['[{"a":1,"b":2},{"a":3}]'], ['[{"a":1},{"a":2,"b":3}]'], ['[{"a":1},{"b":2}]'],
+      ['[{"a":1},{"a":2,"\\u0061":3}]'], ['[{"":1}]'], ['[{"' + "é".repeat(128) + '":1}]'],
+      [malformedUtf8], ['[{"a":"\\ud800"}]'], ['[{"\\udc00":1}]'],
+      ['[{}]'], ['[{"a":[]}]'], ['[{"a":9223372036854775808}]'], ['[{"a":-9223372036854775809}]'],
+      ['[{"a":1e999}]'], ['[{"a":1}]', { rows: 2 }], ['[{"a":1}]', { columns: 2 }],
+      ["[]", { columns: -1 }], ["[]", { columns: 2 ** 32 }],
+    ]) assert.match(await readRows(json, counts), /^0 failed storage\.query_sandboxed: /, String(json));
+    assert.equal(await readRows("[]", { rows: 0, columns: 2 }), "1 1 0 0  ");
     assert.equal(host.unregisterCapability("storage_query"), true);
     assert.ok(!host.listOperations().includes("storage.index_page"));
     assert.match(await run("t_index_page"), /^0 not-authorized /);

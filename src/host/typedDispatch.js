@@ -185,13 +185,72 @@ function streamAnswer(v, type = "StreamResult") {
   answer.result = fit(type, record);
   return answer;
 }
-/** A rows-answer cell (a JSON value) as a tagged SQL value: an integer is i64, any other number f64. */
-function sqlCell(v) {
-  if (v === null || v === undefined) return { t: "null" };
-  if (typeof v === "boolean") return { t: "bool", v };
-  if (typeof v === "number") return Number.isInteger(v) ? { t: "i64", v: BigInt(v) } : { t: "f64", v };
-  if (typeof v === "string") return { t: "str", v };
-  throw failed(`storage.query_sandboxed: a cell is a ${Array.isArray(v) ? "list" : typeof v} (nested values are not SQL values)`);
+const rowError = (reason) => failed("storage.query_sandboxed: " + reason);
+const rowDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+// The source literal distinguishes 1.0 from 1 and preserves all 64 bits before JS rounds the number.
+function sqlLiteral(_key, value, context) {
+  if (typeof value === "string" && /[\ud800-\udfff]/u.test(value)) throw rowError("unpaired surrogate");
+  if (typeof value !== "number") return value;
+  if (!Number.isFinite(value)) throw rowError("non-finite number");
+  const literal = context?.source;
+  if (literal ? /[.eE]/.test(literal) : !Number.isInteger(value)) return value;
+  if (!literal && !Number.isSafeInteger(value)) throw rowError("cannot recover the exact integer");
+  const integer = BigInt(literal ?? value);
+  if (BigInt.asIntN(64, integer) !== integer) throw rowError("integer exceeds signed i64");
+  return integer;
+}
+function parseRowsJson(source) {
+  try {
+    const doc = typeof source === "string" ? source : rowDecoder.decode(Uint8Array.from(source));
+    return { doc, value: JSON.parse(doc, sqlLiteral) };
+  } catch (error) {
+    if (error.hostcallCode) throw error;
+    throw rowError("invalid rows document");
+  }
+}
+function rowsAnswer(answer) {
+  const source = typeof answer.json === "string" ? answer.json : binary(answer.json);
+  if (source === undefined) throw rowError("rows answer carries no rows");
+  const { doc, value: rows } = parseRowsJson(source);
+  if (!Array.isArray(rows)) throw rowError("expected an array of rows");
+  if (answer.rows !== undefined && answer.rows !== rows.length) throw rowError("row count mismatch");
+  const width = rows.length ? Object.keys(rows[0] ?? {}).length : 0;
+  if (rows.length && !width) throw rowError("row has no columns");
+  // A zero-row projection can declare a width but carries no names. Return the empty typed table.
+  const count = answer.columns;
+  if (count !== undefined && (!Number.isInteger(count) || count < 0 || count > 0xffffffff || (rows.length && count !== width)))
+    throw rowError("column count mismatch");
+
+  // Enumeration sorts integer-like aliases and parsing collapses repeated names. On the validated flat
+  // document, count every field and retain the first row's wire order, skipping quoted cell contents.
+  const columns = [];
+  let fields = 0;
+  for (const [, token, colon] of doc.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?/g)) {
+    if (!colon) continue;
+    ++fields;
+    if (columns.length < width) {
+      const name = parseRowsJson(token).value;
+      if (!name.length || textEncoder.encode(name).length > 255) throw rowError("invalid column name");
+      columns.push(name);
+    }
+  }
+  const cells = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw rowError("expected a row object");
+    if (Object.keys(row).length !== width) throw rowError("row width mismatch");
+    for (const name of columns) {
+      if (!Object.hasOwn(row, name)) throw rowError("column names differ between rows");
+      const cell = row[name];
+      if (cell !== null && typeof cell === "object") throw rowError("nested values are not SQL cells");
+      cells.push(typeof cell === "number" ? { t: "f64", v: cell } : cell);
+    }
+  }
+  if (fields !== rows.length * width) throw rowError("duplicate column name");
+  return {
+    result: fit("SandboxQueryResult", { KIND: sandboxWant.Rows, ROWS: rows.length, COLUMNS: columns.length }),
+    lists: { columns: columns.map((VALUE) => ({ VALUE })) },
+    raw: { cells: encodeSqlValues(cells) },
+  };
 }
 /**
  * plugin.getConfig: the config as one ModuleConfig FlatBuffer (MCFG) on raw "config" - number arrays NumberList, string
@@ -461,22 +520,7 @@ const ADAPTERS = {
         answer.result.KIND = sandboxWant.Stream;
         return answer;
       }
-      const doc = typeof v.json === "string" ? v.json : binary(v.json) ? text(binary(v.json)) : undefined;
-      if (doc === undefined) throw failed("storage.query_sandboxed: rows answer carries no rows");
-      let rows;
-      try { rows = JSON.parse(doc); } catch (error) { throw failed(`storage.query_sandboxed: ${error.message}`); }
-      if (!Array.isArray(rows)) throw failed("storage.query_sandboxed: rows are not a JSON array");
-      const columns = rows.length && rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
-      const cells = [];
-      for (const row of rows) {
-        if (!row || typeof row !== "object" || Array.isArray(row)) throw failed("storage.query_sandboxed: a row is not an object");
-        for (const cell of Object.values(row)) cells.push(sqlCell(cell));
-      }
-      return {
-        result: fit("SandboxQueryResult", { KIND: sandboxWant.Rows, ROWS: rows.length, COLUMNS: columns.length }),
-        lists: { columns: columns.map((c) => ({ VALUE: c })) },
-        raw: { cells: encodeSqlValues(cells) },
-      };
+      return rowsAnswer(v);
     },
   },
   // {tables: [{name, kind, source, records, columns: [name | {name, placeholder}]}], caps: {timeout_ms, max_rows, max_bytes}}
