@@ -52,11 +52,9 @@ export const BrowserHostSupportedCapabilities = Object.freeze([
   "crypto_kdf",
   "wallet_sign",
   "pubsub",
-  "storage_query",
-  "storage_write",
   "logging",
   // served through the embedder's capability adapters (adapterOperations.js)
-  ...ADAPTER_CAPABILITIES.filter((c) => c !== "storage_query" && c !== "storage_write"),
+  ...ADAPTER_CAPABILITIES,
 ]);
 
 export const BrowserHostSupportedOperations = Object.freeze([
@@ -96,9 +94,6 @@ export const BrowserHostSupportedOperations = Object.freeze([
   "protocol.request",
   "keyslot.sign",
   "keyslot.unwrap",
-  "storage.write",
-  "storage.query",
-  "storage.delete",
   "pubsub.publish",
   "pubsub.subscribe",
   "pubsub.unsubscribe",
@@ -122,9 +117,7 @@ export const BrowserHostSupportedOperations = Object.freeze([
   "crypto.ed25519.publicKeyFromSeed",
   "crypto.ed25519.sign",
   "crypto.ed25519.verify",
-  ...Object.keys(ADAPTER_OPERATIONS).filter(
-    (op) => !["storage.write", "storage.query", "storage.delete"].includes(op),
-  ),
+  ...Object.keys(ADAPTER_OPERATIONS),
 ]);
 
 export class BrowserHostCapabilityError extends Error {
@@ -185,12 +178,6 @@ function resolveCapabilityAdapters(options = {}) {
       options.protocolDial ??
       adapters.protocolDial ??
       adapters.protocol_dial ??
-      null,
-    storage:
-      options.storage ??
-      adapters.storage ??
-      adapters.storage_write ??
-      adapters.storage_query ??
       null,
     pubsub: options.pubsub ?? adapters.pubsub ?? null,
   };
@@ -495,7 +482,6 @@ export class BrowserHost {
     const walletSignAdapter = capabilityAdapters.walletSign;
     const protocolHandleAdapter = edgeShims.protocolHandle;
     const protocolDialAdapter = edgeShims.protocolDial;
-    const storageAdapter = capabilityAdapters.storage;
     const pubsubAdapter = capabilityAdapters.pubsub;
 
     this._grantedCapabilities = granted;
@@ -776,18 +762,9 @@ export class BrowserHost {
     // {ref: {token, size, frames, fnv1a64}}) are Uint8Array too. See
     // adapterOperations.js and the typed mapping in typedDispatch.js.
     this.storage = Object.freeze({
-      write: async (params = {}) => {
-        this.#assertCapability("storage_write", "storage.write");
-        return invokeAdapterMethod(storageAdapter, "write", params, "storage");
-      },
-      query: async (params = {}) => {
-        this.#assertCapability("storage_query", "storage.query");
-        return invokeAdapterMethod(storageAdapter, "query", params, "storage");
-      },
-      delete: async (params = {}) => {
-        this.#assertCapability("storage_write", "storage.delete");
-        return invokeAdapterMethod(storageAdapter, "delete", params, "storage");
-      },
+      write: async (params) => this.serveAdapterOperation("storage.write", params),
+      query: async (params) => this.serveAdapterOperation("storage.query", params),
+      delete: async (params) => this.serveAdapterOperation("storage.delete", params),
     });
 
     this.pubsub = Object.freeze({
@@ -1118,7 +1095,7 @@ export class BrowserHost {
       this.#assertCapability(served.capability, operation);
     }
     return callServiceAdapter(
-      this._serviceAdapters[served.adapter],
+      this._serviceAdapters[operation],
       served.adapter,
       served.method,
       params ?? {},
@@ -1206,12 +1183,6 @@ export class BrowserHost {
         return this.keyslot.sign(params);
       case "keyslot.unwrap":
         return this.keyslot.unwrap(params);
-      case "storage.write":
-        return this.storage.write(params);
-      case "storage.query":
-        return this.storage.query(params);
-      case "storage.delete":
-        return this.storage.delete(params);
       case "pubsub.publish":
         return this.pubsub.publish(params);
       case "pubsub.subscribe":

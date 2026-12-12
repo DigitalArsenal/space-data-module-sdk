@@ -2234,7 +2234,7 @@ export class NodeHost {
       this.assertCapability(served.capability, operation);
     }
     return callServiceAdapter(
-      this._serviceAdapters[served.adapter],
+      this._serviceAdapters[operation],
       served.adapter,
       served.method,
       params ?? {},

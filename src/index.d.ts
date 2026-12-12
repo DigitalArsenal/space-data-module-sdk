@@ -2067,6 +2067,7 @@ export interface BrowserHostOptions {
   protocolDial?: Record<string, (...args: any[]) => unknown> | null;
   /** The Go node's capability handlers (secrets, storage, p2p, node), bytes as Uint8Array. */
   secrets?: HostServiceAdapter | null;
+  /** One storage service, or use capabilityAdapters.storage, or separate storage_query, storage_write and storage_ingest adapters. */
   storage?: HostServiceAdapter | null;
   p2p?: HostServiceAdapter | null;
   node?: HostServiceAdapter | null;
@@ -2131,6 +2132,7 @@ export interface NodeHostOptions {
   protocolDial?: Record<string, (...args: any[]) => unknown> | null;
   /** The Go node's capability handlers (secrets, storage, p2p, node), bytes as Uint8Array. */
   secrets?: HostServiceAdapter | null;
+  /** One storage service, or use capabilityAdapters.storage, or separate storage_query, storage_write and storage_ingest adapters. */
   storage?: HostServiceAdapter | null;
   p2p?: HostServiceAdapter | null;
   node?: HostServiceAdapter | null;

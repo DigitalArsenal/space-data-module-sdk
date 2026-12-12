@@ -245,6 +245,11 @@ generic async capability boundary is the canonical SDK contract for awaited
 host services; keep it aligned across Node, browser, and runtime-host entry
 points.
 
+For data modules, [choose storage on the host](docs/browser-wasmedge-isomorphic.md#choosing-storage-on-the-host).
+Use `storage` or `capabilityAdapters.storage` for one record service, or bind
+`storage_query`, `storage_write` and `storage_ingest` separately. The same
+WASM artifact can run with memory, persistent files or a remote backend.
+
 ## Runtime Targets
 
 Manifests can declare coarse runtime targets in `manifest.runtimeTargets`.

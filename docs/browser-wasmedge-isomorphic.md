@@ -177,6 +177,46 @@ the canonical capability ids. That same generic async capability boundary is
 shared by `BrowserHost`, `NodeHost`, `createRuntimeHost()`, `loadModule(...)`,
 and `createBrowserModuleHarness(...)`.
 
+### Choosing storage on the host
+
+A module declares the storage operations it needs. The host grants those
+capabilities separately and binds adapters once. Installing an adapter grants
+no access. In both `NodeHost` and `BrowserHost`, supply one `storage` service
+directly or as `capabilityAdapters.storage`. To use distinct services, supply
+capability-specific adapters instead. Selection is per operation, in that order.
+
+| Capability | Methods on the bound service |
+| --- | --- |
+| `storage_write` | `write`, `delete`, `expire` |
+| `storage_query` | `query`, `flatsql_query_stream`, `flatsql_epoch_stream`, `query_sandboxed`, `query_surface`, `flatsql_cache_key` |
+| `storage_ingest` | `ingest_with_source` |
+
+```js
+const options = {
+  capabilities: ["storage_query", "storage_write", "storage_ingest"],
+  capabilityAdapters: {
+    storage_query: reader,
+    storage_write: writer,
+    storage_ingest: ingester,
+  },
+};
+const host = createBrowserHost(options); // createNodeHost uses the same options
+```
+
+Service methods receive one parameter object and return their typed result.
+A service may also implement `invoke(method, params)`. Keep byte fields as
+`Uint8Array`. Use a worker harness when the service is asynchronous. A missing
+service or denied capability fails the request. A write never switches to a
+reader because a service is missing.
+
+Record queries and ingest use schema, row and source identities. For opaque
+files and complete binary streams the host can also bind the SDK filesystem
+to memory (`createMemoryFilesystemEdgeShim`), a directory (`filesystemRoot`
+on a Node host) or an injected implementation (`capabilityAdapters.filesystem`).
+A flow can connect a typed object request to a remote storage module instead.
+Keep credentials, endpoints and bucket selection in the host's connector
+configuration. Changing custody preserves the guest artifact and record bytes.
+
 ## Current Boundary
 
 One binary can load in both browser and WasmEdge today when it stays within the

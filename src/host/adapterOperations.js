@@ -58,12 +58,19 @@ export const ADAPTER_CAPABILITIES = Object.freeze(
 /** The adapters a host's options name: options.<name> or options.capabilityAdapters.<name> (and its aliases). */
 export function resolveServiceAdapters(options = {}) {
   const adapters = options.capabilityAdapters && typeof options.capabilityAdapters === "object" ? options.capabilityAdapters : {};
-  return {
-    secrets: options.secrets ?? adapters.secrets ?? null,
-    storage: options.storage ?? adapters.storage ?? adapters.storage_write ?? adapters.storage_query ?? adapters.storage_ingest ?? null,
-    p2p: options.p2p ?? adapters.p2p ?? adapters.p2p_read ?? null,
-    node: options.node ?? adapters.node ?? adapters.node_status_read ?? adapters.node_activity_read ?? null,
+  // Resolve once per operation. A single storage service can handle all
+  // calls, or the host can bind a writer, a reader and an ingester separately.
+  // Choosing the first configured storage capability for all three routes
+  // a query to the writer when both services are present.
+  const services = {
+    secrets: options.secrets ?? adapters.secrets,
+    storage: options.storage ?? adapters.storage,
+    p2p: options.p2p ?? adapters.p2p ?? adapters.p2p_read,
+    node: options.node ?? adapters.node ?? adapters.node_status_read ?? adapters.node_activity_read,
   };
+  return Object.fromEntries(Object.entries(ADAPTER_OPERATIONS).map(([op, { adapter, capability }]) =>
+    [op, services[adapter] ?? (capability && adapters[capability])],
+  ));
 }
 
 /** The host's plugin config (options.config): a plain object, {} when not given. */

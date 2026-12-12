@@ -854,21 +854,41 @@ for (const [label, createHost] of Object.entries(HOSTS)) {
 
   test(`typed host adapters: ${label} answers them through the worker harness from async adapters`, { timeout: 300_000 }, async (t) => {
     if (typeof SharedArrayBuffer !== "function" || typeof Atomics !== "object") { t.skip("SharedArrayBuffer/Atomics unavailable"); return; }
-    const a = adapters((v) => new Promise((resolve) => setTimeout(() => resolve(v), 1)));
-    const host = createHost({ capabilities: GRANTED, config: CONFIG, capabilityAdapters: { node: a.node, secrets: a.secrets, storage: a.storage, p2p: a.p2p } });
-    const harness = await createWorkerModuleHarness({ wasmSource: compilation.wasmBytes, host });
-    const run = async (name) => {
-      assert.equal(await harness.callExport(name), 0, name);
-      const ptr = await harness.callExport("guest_out_ptr");
-      const len = await harness.callExport("guest_out_len");
-      const out = await harness.readMemory(ptr, len);
-      return new TextDecoder().decode(out instanceof Uint8Array ? out : new Uint8Array(out));
-    };
-    try {
-      for (const [name, expected] of Object.entries(EXPECTED)) assert.equal(await run(name), expected, `${label} ${name}`);
-      assertRequests(a.calls);
-    } finally {
-      await harness.destroy?.();
+    // Exercise one service and separate capability services with the same
+    // worker artifact. A read must never land on the writer.
+    for (const split of [false, true]) {
+      const a = adapters((v) => new Promise((resolve) => setTimeout(() => resolve(v), 1)));
+      const { write, delete: remove, expire, ingest_with_source, ...reader } = a.storage;
+      const storage = split ? {
+        storage_write: { write, delete: remove, expire },
+        storage_query: reader,
+        storage_ingest: { ingest_with_source },
+      } : { storage: a.storage };
+      const host = createHost({ capabilities: GRANTED, config: CONFIG, capabilityAdapters: {
+        node: a.node, secrets: a.secrets, p2p: a.p2p, ...storage,
+      } });
+      const harness = await createWorkerModuleHarness({ wasmSource: compilation.wasmBytes, host });
+      const run = async (name) => {
+        assert.equal(await harness.callExport(name), 0, name);
+        const ptr = await harness.callExport("guest_out_ptr");
+        const len = await harness.callExport("guest_out_len");
+        const out = await harness.readMemory(ptr, len);
+        return new TextDecoder().decode(out instanceof Uint8Array ? out : new Uint8Array(out));
+      };
+      try {
+        for (const [name, expected] of Object.entries(EXPECTED)) assert.equal(await run(name), expected, `${label} ${name}`);
+        assertRequests(a.calls);
+        // The host-side API must use the same binding as the typed worker.
+        const query = { schema: "WXF.fbs", limit: 10 };
+        const rows = await host.invoke("storage.query", query);
+        assert.deepEqual([...rows[0].Data], [1, 2, 3]);
+        if (label === "BrowserHost") assert.deepEqual(await host.storage.query(query), rows);
+        const readOnly = createHost({ capabilities: ["storage_query"], storage: a.storage });
+        await assert.rejects(readOnly.invoke("storage.delete", { schema: query.schema, cid: rows[0].CID }), /storage_write/);
+        assert.equal(a.calls.filter(([name]) => name === "storage.delete").length, 1);
+      } finally {
+        await harness.destroy?.();
+      }
     }
   });
 
