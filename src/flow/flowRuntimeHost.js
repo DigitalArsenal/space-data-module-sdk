@@ -21,179 +21,49 @@ import {
   detectBrowserLeg,
 } from "../host/runtimeTargetGate.js";
 import {
-  isPayloadSchemaHashValid,
-  normalizePayloadSchemaHash,
-} from "../manifest/typeRefs.js";
-import {
   ENGINE_REF_ENTRY_SIZE,
   instantiateFlatsqlLinkShim,
   isEngineBodyRefToken,
   readEngineRefEntry,
 } from "./flatsqlLinkShim.js";
+import {
+  DEPENDENCY_DESCRIPTOR_FIELDS,
+  DEPENDENCY_DESCRIPTOR_SIZE,
+  DISPATCH_DESCRIPTOR_SIZE,
+  EDGE_DESCRIPTOR_FIELDS,
+  EDGE_DESCRIPTOR_SIZE,
+  FLOW_INVALID_INDEX,
+  FRAME_DESCRIPTOR_SIZE,
+  INGRESS_STATE_SIZE,
+  INVOCATION_DESCRIPTOR_FIELDS,
+  MUTABILITY_NAMES,
+  MutabilityCode,
+  NODE_DISPATCH_DESCRIPTOR_FIELDS,
+  NODE_STATE_SIZE,
+  OWNERSHIP_NAMES,
+  OwnershipCode,
+  ROUTING_STATE_SIZE,
+  WireFormatCode,
+  assertDescriptorAbiGeneration,
+  buildFrameTypeRef,
+  isPowerOfTwo,
+  normalizeMutability,
+  normalizeOwnership,
+  normalizeWireFormat,
+  readFrameDescriptorFromDataView,
+  readU32FieldsFromDataView,
+  stripPublicationTrailer,
+  typeRefMatchesDescriptor,
+  writeFrameDescriptorToDataView,
+} from "./flowAbi.js";
 
-export const FLOW_INVALID_INDEX = 0xffffffff;
-
-const FRAME_DESCRIPTOR_SIZE = 48;
-const INVOCATION_DESCRIPTOR_SIZE = 24;
-const DISPATCH_DESCRIPTOR_SIZE = 60;
-const DEPENDENCY_DESCRIPTOR_SIZE = 72;
-// FlowEdge: 16 u32/pointer slots + the OPAQUE byte-route flag. Kept beside the
-// other strides so the browser host and the compiled table can never drift
-// apart silently — a mismatch here reads every edge at the wrong offset.
-const EDGE_DESCRIPTOR_SIZE = 68;
-// ...and the stride alone is not enough, because an artifact compiled before
-// the flag exists is 64 bytes and looks identical from the outside. The
-// artifact states its descriptor generation; a host that disagrees REFUSES
-// rather than reading garbage it cannot detect. Artifacts older than the
-// export report nothing, which is generation 1.
-const DESCRIPTOR_ABI_GENERATION = 2;
-const NODE_STATE_SIZE = 32;
-const INGRESS_STATE_SIZE = 24;
-const ROUTING_STATE_SIZE = 32;
-
-const WireFormatCode = Object.freeze({
-  flatbuffer: 0,
-  "aligned-binary": 1,
-});
-const OwnershipCode = Object.freeze({
-  "host-owned": 0,
-  "plugin-owned": 1,
-  transferred: 2,
-});
-const MutabilityCode = Object.freeze({
-  immutable: 0,
-  mutable: 1,
-  "single-writer-mutable": 1,
-  "append-only": 2,
-});
-
-function normalizeWireFormat(value) {
-  const normalized = String(value ?? "").toLowerCase().replace(/_/g, "-");
-  if (value === 1 || normalized === "aligned-binary") return "aligned-binary";
-  if (
-    value === 0 ||
-    value === undefined ||
-    value === null ||
-    normalized === "" ||
-    normalized === "flatbuffer"
-  ) {
-    return "flatbuffer";
-  }
-  throw new TypeError(`Unsupported frame wire format: ${String(value)}.`);
-}
-
-function normalizeOwnership(value) {
-  const normalized = String(value ?? "host-owned").toLowerCase().replace(/_/g, "-");
-  if (value === 1 || normalized === "plugin-owned" || normalized === "producer-owned") {
-    return "plugin-owned";
-  }
-  if (value === 2 || normalized === "transferred" || normalized === "shared") {
-    return "transferred";
-  }
-  if (value === 0 || normalized === "host-owned" || normalized === "borrowed") {
-    return "host-owned";
-  }
-  throw new TypeError(`Unsupported frame ownership: ${String(value)}.`);
-}
-
-function normalizeMutability(value) {
-  const normalized = String(value ?? "immutable").toLowerCase().replace(/_/g, "-");
-  if (value === 2 || normalized === "append-only") return "append-only";
-  if (value === 1 || normalized === "mutable" || normalized === "single-writer-mutable") {
-    return "single-writer-mutable";
-  }
-  if (value === 0 || normalized === "immutable") return "immutable";
-  throw new TypeError(`Unsupported frame mutability: ${String(value)}.`);
-}
-
-function isPowerOfTwo(value) {
-  return (
-    Number.isSafeInteger(value) &&
-    value > 0 &&
-    value <= 0xffff &&
-    (value & (value - 1)) === 0
-  );
-}
-
-function bytesEqual(left, right) {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-}
-
-function typeRefMatchesDescriptor(typeRef = {}, descriptor, wireFormat) {
-  if (typeRef.schemaName && typeRef.schemaName !== descriptor.schemaName) return false;
-  if (typeRef.fileIdentifier && typeRef.fileIdentifier !== descriptor.fileIdentifier) return false;
-  if (typeRef.rootTypeName && typeRef.rootTypeName !== descriptor.rootTypeName) return false;
-  if (typeRef.schemaVersion && typeRef.schemaVersion !== descriptor.schemaVersion) return false;
-
-  const schemaHashInput = typeRef.schemaHash;
-  if (schemaHashInput !== undefined && schemaHashInput !== null) {
-    if (!isPayloadSchemaHashValid(schemaHashInput)) return false;
-    const schemaHash = normalizePayloadSchemaHash(schemaHashInput);
-    if (schemaHash?.length > 0 && !bytesEqual(schemaHash, descriptor.schemaHash)) return false;
-  }
-
-  if (wireFormat === "aligned-binary") {
-    if (!descriptor.alignedEligible) return false;
-    if (Number(typeRef.byteLength ?? 0) !== descriptor.alignedByteLength) return false;
-    if (Number(typeRef.requiredAlignment ?? 0) !== descriptor.alignedRequiredAlignment) {
-      return false;
-    }
-    if (
-      typeRef.fixedStringLength !== undefined &&
-      Number(typeRef.fixedStringLength) !== descriptor.alignedFixedStringLength
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
+export { FLOW_INVALID_INDEX, stripPublicationTrailer };
 
 const textEncoder = new TextEncoder();
-
-function assertDescriptorAbiGeneration(generation) {
-  if (generation === DESCRIPTOR_ABI_GENERATION) return;
-  throw new Error(
-    `flow artifact descriptor ABI generation ${generation} does not match this host's ` +
-      `${DESCRIPTOR_ABI_GENERATION}. Its edge descriptors are a different size, so reading ` +
-      "them here would return silently wrong types, ports and layouts. Recompile the flow " +
-      "with this SDK (v1 carries no back-compat shim for descriptor layouts).",
-  );
-}
 
 function exportFn(exports, name) {
   const fn = exports[name] ?? exports[`_${name}`];
   return typeof fn === "function" ? fn : null;
-}
-
-// Publication-protected artifacts (docs/module-publication-standard.md) append
-// an SDS $REC record collection: payload || REC bytes || uint32le(REC length)
-// || "$REC". Loaders strip the trailer before wasm compilation (loader
-// expectation 6); signature/bundle-metadata verification stays a separate
-// concern (bundle/signing.js verifyModuleArtifact).
-const REC_TRAILER_FOOTER_LENGTH = 8;
-const REC_TRAILER_MAGIC = [0x24, 0x52, 0x45, 0x43]; // "$REC"
-
-export function stripPublicationTrailer(bytes) {
-  if (!(bytes instanceof Uint8Array) || bytes.length < REC_TRAILER_FOOTER_LENGTH) {
-    return bytes;
-  }
-  const footer = bytes.length - REC_TRAILER_FOOTER_LENGTH;
-  for (let i = 0; i < 4; i += 1) {
-    if (bytes[footer + 4 + i] !== REC_TRAILER_MAGIC[i]) return bytes;
-  }
-  const recLength =
-    (bytes[footer] |
-      (bytes[footer + 1] << 8) |
-      (bytes[footer + 2] << 16) |
-      (bytes[footer + 3] << 24)) >>>
-    0;
-  const payloadLength = footer - recLength;
-  if (recLength === 0 || payloadLength < 0) return bytes;
-  return bytes.subarray(0, payloadLength);
 }
 
 export async function createFlowRuntimeHost(options = {}) {
@@ -363,53 +233,15 @@ export async function createFlowRuntimeHost(options = {}) {
   }
 
   function writeFrameDescriptor(ptr, frame) {
-    const v = view();
-    v.setUint32(ptr + 0, frame.ingressIndex ?? 0, true);
-    v.setUint32(ptr + 4, frame.typeDescriptorIdx ?? FLOW_INVALID_INDEX, true);
-    v.setUint32(ptr + 8, frame.portIdPtr ?? 0, true);
-    v.setUint32(ptr + 12, frame.alignment ?? 1, true);
-    v.setUint32(ptr + 16, frame.offset ?? 0, true);
-    v.setUint32(ptr + 20, frame.size ?? 0, true);
-    v.setUint32(ptr + 24, frame.streamId ?? 0, true);
-    v.setUint32(ptr + 28, frame.sequence ?? 0, true);
-    v.setBigUint64(ptr + 32, BigInt(frame.traceToken ?? 0), true);
-    v.setUint8(ptr + 40, frame.endOfStream ? 1 : 0);
-    v.setUint8(ptr + 41, frame.occupied === false ? 0 : 1);
-    v.setUint8(ptr + 42, frame.wireFormat ?? 0);
-    v.setUint8(ptr + 43, frame.ownership ?? 0);
-    v.setUint8(ptr + 44, frame.mutability ?? 0);
-    v.setUint8(ptr + 45, frame.lifetime ?? 0);
-    v.setUint16(ptr + 46, 0, true);
+    writeFrameDescriptorToDataView(view(), ptr, frame);
   }
 
   function readFrameDescriptor(ptr) {
-    const v = view();
-    return {
-      ingressIndex: v.getUint32(ptr + 0, true),
-      typeDescriptorIdx: v.getUint32(ptr + 4, true),
-      portIdPtr: v.getUint32(ptr + 8, true),
-      alignment: v.getUint32(ptr + 12, true),
-      offset: v.getUint32(ptr + 16, true),
-      size: v.getUint32(ptr + 20, true),
-      streamId: v.getUint32(ptr + 24, true),
-      sequence: v.getUint32(ptr + 28, true),
-      traceToken: v.getBigUint64(ptr + 32, true),
-      endOfStream: v.getUint8(ptr + 40) !== 0,
-      occupied: v.getUint8(ptr + 41) !== 0,
-      wireFormat: v.getUint8(ptr + 42),
-      ownership: v.getUint8(ptr + 43),
-      mutability: v.getUint8(ptr + 44),
-      lifetime: v.getUint8(ptr + 45),
-    };
+    return readFrameDescriptorFromDataView(view(), ptr);
   }
 
   function readU32Fields(ptr, names) {
-    const v = view();
-    const out = {};
-    names.forEach((name, i) => {
-      out[name] = v.getUint32(ptr + i * 4, true);
-    });
-    return out;
+    return readU32FieldsFromDataView(view(), ptr, names);
   }
 
   let nextExternalFrameId = 1n;
@@ -434,13 +266,10 @@ export async function createFlowRuntimeHost(options = {}) {
     getNodeDispatchDescriptor(index) {
       const base = call("get_node_dispatch_descriptors") >>> 0;
       if (!base) throw new Error("no dispatch descriptors");
-      const d = readU32Fields(base + index * DISPATCH_DESCRIPTOR_SIZE, [
-        "nodeIdPtr", "nodeIndex", "dependencyIdPtr", "dependencyIndex",
-        "pluginIdPtr", "methodIdPtr", "dispatchModelPtr", "entrypointPtr",
-        "manifestBytesSymbolPtr", "manifestSizeSymbolPtr",
-        "initSymbolPtr", "destroySymbolPtr",
-        "mallocSymbolPtr", "freeSymbolPtr", "streamInvokeSymbolPtr",
-      ]);
+      const d = readU32Fields(
+        base + index * DISPATCH_DESCRIPTOR_SIZE,
+        NODE_DISPATCH_DESCRIPTOR_FIELDS,
+      );
       return {
         ...d,
         nodeId: readCString(d.nodeIdPtr),
@@ -454,14 +283,10 @@ export async function createFlowRuntimeHost(options = {}) {
     getDependencyDescriptor(index) {
       const base = call("get_dependency_descriptors") >>> 0;
       if (!base) throw new Error("no dependency descriptors");
-      const d = readU32Fields(base + index * DEPENDENCY_DESCRIPTOR_SIZE, [
-        "dependencyIdPtr", "pluginIdPtr", "versionPtr", "sha256Ptr",
-        "signaturePtr", "signerPublicKeyPtr", "entrypointPtr",
-        "manifestBytesSymbolPtr", "manifestSizeSymbolPtr",
-        "initSymbolPtr", "destroySymbolPtr",
-        "mallocSymbolPtr", "freeSymbolPtr", "streamInvokeSymbolPtr",
-        "wasmBytesPtr", "wasmSize", "manifestBytesPtr", "manifestSize",
-      ]);
+      const d = readU32Fields(
+        base + index * DEPENDENCY_DESCRIPTOR_SIZE,
+        DEPENDENCY_DESCRIPTOR_FIELDS,
+      );
       return {
         ...d,
         dependencyId: readCString(d.dependencyIdPtr),
@@ -485,14 +310,7 @@ export async function createFlowRuntimeHost(options = {}) {
       const base = call("get_edge_descriptors") >>> 0;
       if (!base) throw new Error("no edge descriptors");
       const ptr = base + index * EDGE_DESCRIPTOR_SIZE;
-      const d = readU32Fields(ptr, [
-        "fromNode", "fromPortPtr", "toNode", "toPortPtr",
-        "schemaNamePtr", "fileIdentifierPtr", "schemaVersionPtr",
-        "schemaHashPtr", "schemaHashSize", "rootTypeNamePtr",
-        "canonicalFallbackAvailable", "alignedEligible", "alignedLayoutFields",
-        "alignedByteLength", "alignedFixedStringLength", "alignedRequiredAlignment",
-        "opaque",
-      ]);
+      const d = readU32Fields(ptr, EDGE_DESCRIPTOR_FIELDS);
       return {
         ...d,
         fromPort: readCString(d.fromPortPtr),
@@ -709,10 +527,7 @@ export async function createFlowRuntimeHost(options = {}) {
           call("complete_node_invocation", nodeIndex);
           continue;
         }
-        const inv = readU32Fields(descPtr, [
-          "nodeIndex", "dispatchDescriptorIdx", "pluginIdPtr", "methodIdPtr",
-          "framesPtr", "frameCount",
-        ]);
+        const inv = readU32Fields(descPtr, INVOCATION_DESCRIPTOR_FIELDS);
         const pluginId = readCString(inv.pluginIdPtr);
         const methodId = readCString(inv.methodIdPtr);
         let dependencyId = "";
@@ -754,37 +569,15 @@ export async function createFlowRuntimeHost(options = {}) {
           if (!fd.occupied) continue;
           const typeDescriptor = this.getTypeDescriptor(fd.typeDescriptorIdx);
           const wireFormat = fd.wireFormat === 1 ? "aligned-binary" : "flatbuffer";
-          const typeRef = typeDescriptor
-            ? {
-                schemaName: typeDescriptor.schemaName,
-                fileIdentifier: typeDescriptor.fileIdentifier,
-                ...(typeDescriptor.schemaVersion
-                  ? { schemaVersion: typeDescriptor.schemaVersion }
-                  : {}),
-                ...(typeDescriptor.schemaHash.length > 0
-                  ? { schemaHash: typeDescriptor.schemaHash }
-                  : {}),
-                rootTypeName: typeDescriptor.rootTypeName,
-                wireFormat,
-                ...(wireFormat === "aligned-binary"
-                  ? {
-                      byteLength: typeDescriptor.alignedByteLength,
-                      ...(typeDescriptor.alignedFixedStringLength > 0
-                        ? { fixedStringLength: typeDescriptor.alignedFixedStringLength }
-                        : {}),
-                      requiredAlignment: typeDescriptor.alignedRequiredAlignment,
-                    }
-                  : {}),
-              }
-            : null;
+          const typeRef = buildFrameTypeRef(typeDescriptor, wireFormat);
           frames.push({
             portId: readCString(fd.portIdPtr),
             bytes: fd.size > 0 && fd.offset > 0 ? bytesAt(fd.offset, fd.size) : new Uint8Array(0),
             typeRef,
             wireFormat,
             alignment: fd.alignment,
-            ownership: ["host-owned", "plugin-owned", "transferred"][fd.ownership] ?? "unknown",
-            mutability: ["immutable", "single-writer-mutable", "append-only"][fd.mutability] ?? "unknown",
+            ownership: OWNERSHIP_NAMES[fd.ownership] ?? "unknown",
+            mutability: MUTABILITY_NAMES[fd.mutability] ?? "unknown",
             frameId: fd.traceToken,
             arenaGeneration: fd.ingressIndex,
             streamId: fd.streamId,
