@@ -491,6 +491,14 @@ export async function readSignedCodeManifest(artifactBytes, options = {}) {
     if (bytes) return { bytes, source: "manifest-export" };
     return { bytes: null, source: null, reason: "the code exports no manifest" };
   }
+  if (typeof options.readManifest === "function") {
+    const raw = await options.readManifest();
+    const bytes = raw ? asBytes(raw) : null;
+    if (bytes && bytes.length > 0) {
+      return { bytes: bytes.slice(), source: "manifest-export" };
+    }
+    return { bytes: null, source: null, reason: "the code exports no manifest" };
+  }
   let staticRead;
   try {
     staticRead = readStaticManifestBytes(portable);

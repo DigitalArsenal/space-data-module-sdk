@@ -14,7 +14,7 @@ export * from "./host/wasiShim.js";
 export * from "./host/abi.js";
 export * from "./host/sabHostcallChannel.js";
 export * from "./host/timerDriver.js";
-export * from "./flow/index.js";
+export * from "./flow/browser.js";
 export * from "./compat/index.js";
 // The browser leg of `./host/isomorphic`. NEVER isomorphicLoader.js: that is
 // the Node leg, and a bundler resolves its node:* branches even though a

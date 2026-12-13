@@ -3508,6 +3508,121 @@ export function createIsomorphicFlowRuntimeHost(
   options: IsomorphicFlowRuntimeHostOptions,
 ): Promise<IsomorphicFlowRuntimeHost>;
 
+export interface WasmEdgeRuntimeDetection {
+  available: boolean;
+  platform: string;
+  arch: string;
+  version: string | null;
+  wasmedgeDir: string | null;
+  includeDir: string | null;
+  libDir: string | null;
+  sharedLibraryPath: string | null;
+  cliPath: string | null;
+  compilerCommand: string | null;
+  reason: string | null;
+}
+
+export interface WasmEdgeRuntimeDetectOptions {
+  wasmedgeDir?: string;
+  wasmedgeIncludeDir?: string;
+  wasmedgeLibDir?: string;
+  bridgeBinary?: string;
+}
+
+export interface WasmEdgeFlowChildHarness {
+  runtime: {
+    kind: "wasmedge";
+    surface: "direct";
+    wasmedgeVersion: string;
+  };
+  instanceId: number;
+  readManifest(): Uint8Array | null;
+  invokeRaw(requestBytes: Uint8Array | ArrayBufferView): Promise<Uint8Array>;
+  invoke(request: Record<string, unknown>): Promise<Record<string, unknown>>;
+  destroy(): void;
+}
+
+export interface WasmEdgeFlowChildRecord {
+  nodeId: string;
+  pluginId: string;
+  sha256: string;
+  descriptor: FlowDependencyDescriptor;
+  config: Uint8Array;
+  configInputPortId: string | null;
+  harness: WasmEdgeFlowChildHarness;
+}
+
+export interface WasmEdgeFlowRunOptions extends IsomorphicFlowDrainOptions {
+  triggerIndex?: number;
+  frame?: FlowTriggerFrameOptions;
+  frames?: FlowTriggerFrameOptions[];
+}
+
+export interface WasmEdgeFlowRuntimeHostOptions
+  extends IsomorphicFlowRuntimeHostOptions,
+    WasmEdgeRuntimeDetectOptions {
+  trustedPublicKeys?: string[] | string;
+  requireSignature?: boolean;
+  host?: BrowserHost | RuntimeHost | Record<string, unknown>;
+  hostcallDispatch?: (operation: string, params: unknown) => unknown;
+}
+
+export interface WasmEdgeFlowRuntimeHost
+  extends Omit<FlowRuntimeHost, "instance" | "memory" | "resolveEngineBodyRef" | "drain"> {
+  runtime: "wasmedge";
+  wasmedgeVersion: string;
+  children: Map<string, WasmEdgeFlowChildRecord>;
+  readManifest(): Uint8Array | null;
+  readMemory(ptr: number, length: number): Uint8Array;
+  writeMemory(ptr: number, bytes: Uint8Array | ArrayBufferView): void;
+  getMemoryByteLength(): number;
+  reset(): void;
+  drainLinked(maxIterations?: number): number;
+  getReadyNodeIndex(): number;
+  beginNodeInvocation(nodeIndex: number, frameBudget?: number): number;
+  getCurrentInvocationDescriptor(): {
+    nodeIndex: number;
+    dispatchDescriptorIdx: number;
+    pluginIdPtr: number;
+    methodIdPtr: number;
+    framesPtr: number;
+    frameCount: number;
+  } | null;
+  applyNodeInvocationResult(
+    nodeIndex: number,
+    statusCode: number,
+    backlogRemaining: number,
+    yielded: boolean,
+    framesPtr: number,
+    frameCount: number,
+  ): number;
+  completeNodeInvocation(nodeIndex: number): void;
+  drain(
+    handlersOrOptions?: FlowHandlerMap | IsomorphicFlowDrainOptions,
+    options?: FlowDrainOptions,
+  ): Promise<FlowDrainResult>;
+  run(
+    triggerOrOptions?: number | WasmEdgeFlowRunOptions,
+    frameOrHandlers?: FlowTriggerFrameOptions | null,
+    drainOptions?: FlowHandlerMap | IsomorphicFlowDrainOptions,
+    extraDrainOptions?: FlowDrainOptions,
+  ): Promise<FlowDrainResult>;
+  destroy(): void;
+}
+
+export function detectWasmEdgeRuntime(
+  options?: WasmEdgeRuntimeDetectOptions,
+): WasmEdgeRuntimeDetection;
+export function isWasmEdgeAvailable(
+  options?: WasmEdgeRuntimeDetectOptions,
+): boolean;
+export function resolveWasmEdgeFlowHostBridge(
+  options?: WasmEdgeRuntimeDetectOptions,
+): Promise<string>;
+export function createWasmEdgeFlowRuntimeHost(
+  options: WasmEdgeFlowRuntimeHostOptions,
+): Promise<WasmEdgeFlowRuntimeHost>;
+
 export interface ModuleFlatBufferStreamPumpStats {
   bytesReceived: number;
   chunksReceived: number;

@@ -2,6 +2,10 @@ export {
   FLOW_INVALID_INDEX,
   createFlowRuntimeHost,
   createIsomorphicFlowRuntimeHost,
+  createWasmEdgeFlowRuntimeHost,
+  detectWasmEdgeRuntime,
+  isWasmEdgeAvailable,
+  resolveWasmEdgeFlowHostBridge,
 } from "../index.js";
 
 export type {
@@ -31,6 +35,13 @@ export type {
   IsomorphicFlowRuntimeHost,
   IsomorphicFlowRuntimeHostOptions,
   ModuleSignatureVerificationPolicy,
+  WasmEdgeFlowChildHarness,
+  WasmEdgeFlowChildRecord,
+  WasmEdgeFlowRunOptions,
+  WasmEdgeFlowRuntimeHost,
+  WasmEdgeFlowRuntimeHostOptions,
+  WasmEdgeRuntimeDetectOptions,
+  WasmEdgeRuntimeDetection,
 } from "../index.js";
 
 export interface JavaScriptFlowRuntimeOptions {

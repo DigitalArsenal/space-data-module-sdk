@@ -4,45 +4,21 @@ import {
   verifyModuleArtifact,
 } from "../bundle/signing.js";
 import { readBoundManifestBytes } from "../bundle/codeManifest.js";
-import { decodePlgManifest } from "../manifest/plgCodec.js";
 import { createBrowserModuleHarness } from "../host/browserModuleHarness.js";
 import { sha256Bytes } from "../utils/crypto.js";
 import { bytesToHex } from "../utils/encoding.js";
+import {
+  canonicalConfigInput,
+  childRequestFrame,
+  configRequestFrame,
+  decodeCanonicalPlg,
+  exactArtifactBytes,
+  flowManifestNodes,
+  flowOutputFrame,
+  normalizeNodeId,
+  normalizePluginId,
+} from "./flowAbi.js";
 import { createFlowRuntimeHost } from "./flowRuntimeHost.js";
-
-function exactArtifactBytes(source) {
-  if (source instanceof Uint8Array) return source;
-  if (source instanceof ArrayBuffer) return new Uint8Array(source);
-  if (ArrayBuffer.isView(source)) {
-    return new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
-  }
-  if (Array.isArray(source)) return new Uint8Array(source);
-  throw new TypeError(
-    "Isomorphic artifacts and PLG byte vectors must be exact Uint8Array-compatible bytes.",
-  );
-}
-
-function normalizePluginId(value) {
-  const pluginId = String(value ?? "").trim();
-  if (!pluginId) throw new TypeError("Isomorphic child pluginId is required.");
-  return pluginId;
-}
-
-function normalizeNodeId(value) {
-  const nodeId = String(value ?? "").trim();
-  if (!nodeId) throw new TypeError("Isomorphic flow nodeId is required.");
-  return nodeId;
-}
-
-function decodeCanonicalPlg(bytes, description) {
-  try {
-    return decodePlgManifest(bytes);
-  } catch (error) {
-    throw new Error(
-      `${description} is not a decodable canonical PLG manifest: ${error?.message ?? error}`,
-    );
-  }
-}
 
 // The flow's node list comes from its SIGNED code: the manifest the parent's
 // running instance returns (or an sds.manifest section left in the bytes
@@ -62,57 +38,6 @@ async function signedFlowManifest(artifactBytes, parent) {
   return decodeCanonicalPlg(manifestBytes, "Signed flow manifest");
 }
 
-function flowManifestNodes(manifest) {
-  const nodes = new Map();
-  for (const node of manifest?.flowNodes ?? []) {
-    const nodeId = normalizeNodeId(node?.nodeId);
-    if (nodes.has(nodeId)) {
-      throw new Error(`Flow PLG declares duplicate node "${nodeId}".`);
-    }
-    nodes.set(nodeId, {
-      nodeId,
-      pluginId: normalizePluginId(node?.pluginId),
-      config:
-        node?.config === undefined || node?.config === null
-          ? new Uint8Array(0)
-          : exactArtifactBytes(node.config).slice(),
-    });
-  }
-  return nodes;
-}
-
-function canonicalConfigInput(manifest, methodId, nodeId) {
-  const method = (manifest?.methods ?? []).find(
-    (candidate) => candidate?.methodId === methodId,
-  );
-  const port = (method?.inputPorts ?? []).find(
-    (candidate) => candidate?.portId === "config",
-  );
-  if (!port) {
-    throw new Error(
-      `Isomorphic node "${nodeId}" has signed CONFIG bytes, but child method "${methodId}" declares no generic config input port.`,
-    );
-  }
-  const canonicalType = (port.acceptedTypeSets ?? [])
-    .flatMap((typeSet) => typeSet?.allowedTypes ?? [])
-    .find((typeRef) => {
-      const wireFormat = String(typeRef?.wireFormat ?? "flatbuffer")
-        .trim()
-        .toLowerCase()
-        .replace(/_/g, "-");
-      return wireFormat === "flatbuffer";
-    });
-  if (!canonicalType) {
-    throw new Error(
-      `Isomorphic node "${nodeId}" config input has no canonical FlatBuffer representation.`,
-    );
-  }
-  return {
-    portId: port.portId,
-    typeRef: { ...canonicalType, wireFormat: "flatbuffer" },
-  };
-}
-
 function childEmbeddedManifest(harness, nodeId) {
   const manifestBytes = harness.readManifest();
   if (manifestBytes) {
@@ -124,65 +49,6 @@ function childEmbeddedManifest(harness, nodeId) {
   throw new Error(
     `Isomorphic node "${nodeId}" has signed CONFIG bytes, but its child artifact exposes no PLG manifest.`,
   );
-}
-
-function configRequestFrame(configInput, config) {
-  return {
-    portId: configInput.portId,
-    typeRef: configInput.typeRef,
-    wireFormat: "flatbuffer",
-    payload: config.slice(),
-    ownership: "host-owned",
-    mutability: "immutable",
-  };
-}
-
-function frameU32(value, label) {
-  const numeric = Number(value ?? 0);
-  if (!Number.isSafeInteger(numeric) || numeric < 0 || numeric > 0xffffffff) {
-    throw new RangeError(`${label} must fit an unsigned 32-bit integer.`);
-  }
-  return numeric;
-}
-
-function childRequestFrame(frame) {
-  if (frame?.wireFormat === "aligned-binary") {
-    throw new Error(
-      "Separate isomorphic child instances require canonical FlatBuffer fallback; aligned frames need a proven shared arena.",
-    );
-  }
-  return {
-    portId: frame.portId,
-    typeRef: frame.typeRef,
-    payload: frame.bytes,
-    streamId: frameU32(frame.streamId, "Input streamId"),
-    sequence: frameU32(frame.sequence, "Input sequence"),
-    endOfStream: frame.endOfStream,
-    frameId: frame.frameId,
-    ownership: "host-owned",
-    mutability: "immutable",
-  };
-}
-
-function flowOutputFrame(frame) {
-  const wireFormat = frame?.typeRef?.wireFormat ?? frame?.wireFormat ?? "flatbuffer";
-  if (wireFormat === "aligned-binary") {
-    throw new Error(
-      "Separate isomorphic child instances must emit canonical FlatBuffer fallback unless a shared arena is proven.",
-    );
-  }
-  return {
-    portId: frame.portId,
-    typeRef: frame.typeRef,
-    bytes: frame.payload,
-    wireFormat,
-    streamId: frameU32(frame.streamId, "Output streamId"),
-    sequence: frameU32(frame.sequence, "Output sequence"),
-    endOfStream: frame.endOfStream,
-    frameId: frame.frameId,
-    ownership: "host-owned",
-    mutability: "immutable",
-  };
 }
 
 /**

@@ -48,8 +48,10 @@
     "./host/timer-driver": "./src/host/timerDriver.js",
     "./flow": {
       "types": "./src/flow/index.d.ts",
+      "browser": "./src/flow/browser.js",
       "default": "./src/flow/index.js"
     },
+    "./flow/wasmedge": "./src/flow/wasmedgeFlowHost.js",
     "./flow/compiler": "./src/flow/flowCompiler.js",
     "./http": "./src/http/index.js",
     "./runtime-contracts": "./src/standards/runtimeContracts.js",
