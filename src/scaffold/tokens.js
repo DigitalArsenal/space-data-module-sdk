@@ -17,6 +17,9 @@ export const SCAFFOLD_TOKEN_NAMES = Object.freeze([
   "SDK_VERSION",
   "SDS_VERSION",
   "FLATBUFFERS_VERSION",
+  // The parity harness's browser lane bundles its page with esbuild, which
+  // this SDK keeps as a devDependency: a module that runs the harness pins it.
+  "ESBUILD_VERSION",
 ]);
 
 const sdkPackage = JSON.parse(
@@ -93,6 +96,7 @@ export function buildTokenMap({ name, pluginId }) {
     SDK_VERSION: sdkPackage.version,
     SDS_VERSION: sdkPackage.dependencies["spacedatastandards.org"],
     FLATBUFFERS_VERSION: sdkPackage.dependencies.flatbuffers,
+    ESBUILD_VERSION: sdkPackage.devDependencies.esbuild,
   };
 }
 

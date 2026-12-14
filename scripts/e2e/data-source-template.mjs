@@ -1,11 +1,12 @@
 // The data-source init template, end to end (stack #2295):
 //
-//   space-data-module init --family data-source  ->  node build.mjs (SDK clang wasm32-wasip1-threads
+//   space-data-module init --family data-source  ->  npm install (this checkout, packed as npm publishes
+//   it, plus the scaffold's own pins from the registry)  ->  node build.mjs (SDK clang wasm32-wasip1-threads
 //   lane, signed with the SDK test key)  ->  the scaffolded module's own E2E: validateArtifactWithStandards,
 //   signature, browser == WasmEdge byte parity at threads 1 and 4, outputs against the GFZ fixture.
 //
-// The scaffolded module resolves this checkout as its space-data-module-sdk, and this checkout's pins of
-// spacedatastandards.org and flatbuffers, which must equal the versions the scaffold wrote.
+// The module gets exactly what an author gets: the published file set and only the dependencies the
+// scaffolded package.json declares. Nothing resolves through this checkout's node_modules.
 //
 //   node scripts/e2e/data-source-template.mjs
 import assert from "node:assert/strict";
@@ -17,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const name = "gfz-kp-source";
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 let stage = "setup";
 
 function run(label, command, args, options = {}) {
@@ -42,26 +44,21 @@ try {
     assert.doesNotMatch(await fs.readFile(file, "utf8"), /__[A-Z0-9_]+__/, `token left in ${path.relative(moduleDir, file)}`);
   }
 
-  stage = "dependencies";
-  const pkg = JSON.parse(await fs.readFile(path.join(moduleDir, "package.json"), "utf8"));
   const sdk = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
-  const pins = { ...pkg.dependencies, ...pkg.devDependencies };
-  const links = { "space-data-module-sdk": root };
-  for (const dep of ["spacedatastandards.org", "flatbuffers"]) links[dep] = path.join(root, "node_modules", dep);
-  await fs.mkdir(path.join(moduleDir, "node_modules"), { recursive: true });
-  for (const [dep, target] of Object.entries(links)) {
-    const linked = JSON.parse(await fs.readFile(path.join(target, "package.json"), "utf8")).version;
-    const pinned = pins[dep];
-    assert.ok(pinned === linked || (pinned.startsWith("^") && pinned.slice(1).split(".")[0] === linked.split(".")[0]),
-      `${dep}: scaffold pins ${pinned}, this checkout has ${linked}`);
-    await fs.symlink(target, path.join(moduleDir, "node_modules", dep), "dir");
-  }
-  assert.equal(pins["space-data-module-sdk"], sdk.version);
+  const pkg = JSON.parse(await fs.readFile(path.join(moduleDir, "package.json"), "utf8"));
+  assert.equal(pkg.dependencies["space-data-module-sdk"], sdk.version, "the scaffold pins the SDK that wrote it");
+  const tarball = path.join(work, run("npm pack", npm, ["pack", "--silent", "--pack-destination", work], { cwd: root }).trim().split("\n").at(-1));
+  run("npm install", npm, ["install", "--no-audit", "--no-fund", "--no-save", tarball], { cwd: moduleDir });
+  const installed = JSON.parse(await fs.readFile(path.join(moduleDir, "node_modules/space-data-module-sdk/package.json"), "utf8"));
+  assert.equal(installed.version, sdk.version);
+  assert.equal((await fs.lstat(path.join(moduleDir, "node_modules/space-data-module-sdk"))).isSymbolicLink(), false);
+  console.log(`Installed ${path.basename(tarball)} with the scaffold's pins: ${Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })
+    .filter(([dep]) => dep !== "space-data-module-sdk").map(([dep, pin]) => `${dep}@${pin}`).join(", ")}`);
 
   const env = { ...process.env, SDM_MODULE_SIGNING_KEYPAIR_PATH: path.join(root, "test/support/dev-module-signing-keypair.json") };
-  console.log(run("build", process.execPath, ["build.mjs"], { cwd: moduleDir, env }).trim().split("\n").at(-1));
+  console.log(run("build", npm, ["run", "--silent", "build"], { cwd: moduleDir, env }).trim().split("\n").at(-1));
 
-  const e2e = run("scaffolded module E2E", process.execPath, [path.join("tests", `${name}.e2e.mjs`)], { cwd: moduleDir });
+  const e2e = run("scaffolded module E2E", npm, ["test", "--silent"], { cwd: moduleDir });
   process.stdout.write(e2e);
   assert.match(e2e, /^E2E PASS$/m);
 } catch (error) {
