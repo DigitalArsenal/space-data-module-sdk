@@ -1,0 +1,481 @@
+{
+  "pluginId": "__PLUGIN_ID__",
+  "name": "__MODULE_NAME__ data proxy",
+  "version": "0.1.0",
+  "description": "TODO: describe __MODULE_NAME__'s source. Scaffolded from space-data-module-sdk's data-proxy-module template: a metadata store and pass-through proxy for one external source (the example: GFZ Kp/ap/Ap/F10.7, text/plain, CC BY 4.0, served as SDS $SPW). describe and fold_probe keep the source's $DSR (identity, terms, revision, freshness, record counts, status) from cheap probes on a timer; plan_request turns a $QRP (or the GET/POST $HTQ of /api/v1/source/__MODULE_NAME__/records) into upstream HttpRequests and translate turns the reply into a $QRP page of SDS records, streamed back and never stored. HTTP, the timer and the $DSR store belong to the host.",
+  "pluginFamily": "data_proxy",
+  "capabilities": [],
+  "externalInterfaces": [],
+  "invokeSurfaces": [
+    "direct",
+    "command"
+  ],
+  "runtimeTargets": [
+    "browser",
+    "wasmedge"
+  ],
+  "threadModel": "wasi-sequential",
+  "sequentialJustification": {
+    "kind": "pure-transform",
+    "detail": "Each method builds requests or reads one bounded upstream answer in a single pass. No host calls, threads or network access: hostcap/http-request fetches and the host stores the $DSR."
+  },
+  "schemasUsed": [
+    {
+      "schemaName": "SPW.fbs",
+      "fileIdentifier": "$SPW",
+      "rootTypeName": "SPW"
+    },
+    {
+      "schemaName": "PVN.fbs",
+      "fileIdentifier": "$PVN",
+      "rootTypeName": "PVN"
+    },
+    {
+      "schemaName": "QRP.fbs",
+      "fileIdentifier": "$QRP",
+      "rootTypeName": "QRP"
+    },
+    {
+      "schemaName": "DSR.fbs",
+      "fileIdentifier": "$DSR",
+      "rootTypeName": "DSR"
+    }
+  ],
+  "methods": [
+    {
+      "methodId": "describe",
+      "displayName": "Describe the source",
+      "description": "The source as configured, before any probe: one $DSR with SOURCE_ID __MODULE_NAME__, name, provider, BASE_URL (config source_url), licence, attribution, SERVED_TYPES (SPW with its SDS schema version), REVISION_KIND LAST_MODIFIED, REFRESH_CADENCE_S, RATE_LIMIT_PER_MIN and MAX_RECORDS_PER_RESPONSE; STATUS UNSPECIFIED. An optional TimerTick only fires it (the probe flow binds its timer here and to probe_requests).",
+      "inputPorts": [
+        {
+          "portId": "tick",
+          "description": "Optional TimerTick that fires describe in the probe flow; its payload is not read.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-timer-tick",
+              "allowedTypes": [
+                {
+                  "schemaName": "TimerTick.fbs",
+                  "fileIdentifier": "TICK",
+                  "rootTypeName": "TimerTick",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig, the same keys for every method: source_url (String, https; default the GFZ nowcast table), timeout_ms (whole Number, 1000 to 120000; default 30000). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                {
+                  "schemaName": "ModuleConfig.fbs",
+                  "fileIdentifier": "MCFG",
+                  "rootTypeName": "ModuleConfig",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "source",
+          "description": "The source's $DSR, unprobed.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-dsr",
+              "allowedTypes": [
+                {
+                  "schemaName": "DSR.fbs",
+                  "fileIdentifier": "$DSR",
+                  "rootTypeName": "DSR",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "probe_requests",
+      "displayName": "Probe the source",
+      "description": "On a timer tick, one GET HttpRequest (accept: text/plain) of BASE_URL, with config timeout_ms; its CONTEXT is a size-prefixed $DSR carrying only SOURCE_ID (a source-level probe).",
+      "inputPorts": [
+        {
+          "portId": "tick",
+          "description": "The probe flow's TimerTick.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-timer-tick",
+              "allowedTypes": [
+                {
+                  "schemaName": "TimerTick.fbs",
+                  "fileIdentifier": "TICK",
+                  "rootTypeName": "TimerTick",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig, the same keys for every method: source_url (String, https; default the GFZ nowcast table), timeout_ms (whole Number, 1000 to 120000; default 30000). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                {
+                  "schemaName": "ModuleConfig.fbs",
+                  "fileIdentifier": "MCFG",
+                  "rootTypeName": "ModuleConfig",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "requests",
+          "description": "The probe HttpRequests hostcap/http-request performs (fan-out: one per upstream resource).",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-request",
+              "allowedTypes": [
+                {
+                  "schemaName": "HttpRequest.fbs",
+                  "fileIdentifier": "HREQ",
+                  "rootTypeName": "HttpRequest",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 16,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "fold_probe",
+      "displayName": "Fold probe answers into the $DSR",
+      "description": "Folds every probe HttpResponse into the given $DSR: REVISION and LAST_MODIFIED (the Last-Modified header), ETAG, UPSTREAM_UPDATED_AT_MS, the SPW day count (HAS_UPSTREAM_RECORD_COUNT), LAST_CHECKED_AT_MS (RETRIEVED_MS), STATUS OK, DEGRADED or DOWN, and LAST_ERROR with LAST_ERROR_AT_MS for a failed probe. A fact no probe established keeps its prior value.",
+      "inputPorts": [
+        {
+          "portId": "response",
+          "description": "The probe HttpResponses, in request order; each CONTEXT is its probe's $DSR target.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-response",
+              "allowedTypes": [
+                {
+                  "schemaName": "HttpResponse.fbs",
+                  "fileIdentifier": "HRSP",
+                  "rootTypeName": "HttpResponse",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 16,
+          "required": true
+        },
+        {
+          "portId": "source",
+          "description": "The $DSR to fold into: describe's, or the one the node stored.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-dsr",
+              "allowedTypes": [
+                {
+                  "schemaName": "DSR.fbs",
+                  "fileIdentifier": "$DSR",
+                  "rootTypeName": "DSR",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig, the same keys for every method: source_url (String, https; default the GFZ nowcast table), timeout_ms (whole Number, 1000 to 120000; default 30000). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                {
+                  "schemaName": "ModuleConfig.fbs",
+                  "fileIdentifier": "MCFG",
+                  "rootTypeName": "ModuleConfig",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "source",
+          "description": "The folded $DSR, for the node's metadata store.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-dsr",
+              "allowedTypes": [
+                {
+                  "schemaName": "DSR.fbs",
+                  "fileIdentifier": "$DSR",
+                  "rootTypeName": "DSR",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "plan_request",
+      "displayName": "Plan the upstream request",
+      "description": "Decodes one request into the $QRP it means, in WASM: the $HTQ GET/HEAD query or POST size-prefixed $QRP body of /api/v1/source/__MODULE_NAME__/records (sdm::proxy::queryFromHttp, the grammar in the SDK's docs/data-proxy.md), or a $QRP given directly. SCHEMA_NAME must be SPW; FILTERS select on DATE; LIMIT is 1 to 1000 (default 100). A servable request becomes one GET HttpRequest of the source on \"upstream\" whose CONTEXT is the size-prefixed $QRP; anything else becomes a $QRP KIND Error (HTTP_STATUS 400, 404 or 405) on \"refusal\".",
+      "inputPorts": [
+        {
+          "portId": "http",
+          "description": "The flow HTTP mount's $HTQ envelope (GET, HEAD or POST).",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-http-request-envelope",
+              "allowedTypes": [
+                {
+                  "schemaName": "HttpRequestAbi.fbs",
+                  "fileIdentifier": "$HTQ",
+                  "rootTypeName": "HttpRequest",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        },
+        {
+          "portId": "query",
+          "description": "A $QRP KIND Request, from a node rather than an HTTP client.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-qrp",
+              "allowedTypes": [
+                {
+                  "schemaName": "QRP.fbs",
+                  "fileIdentifier": "$QRP",
+                  "rootTypeName": "QRP",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig, the same keys for every method: source_url (String, https; default the GFZ nowcast table), timeout_ms (whole Number, 1000 to 120000; default 30000). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                {
+                  "schemaName": "ModuleConfig.fbs",
+                  "fileIdentifier": "MCFG",
+                  "rootTypeName": "ModuleConfig",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "upstream",
+          "description": "The upstream HttpRequests for hostcap/http-request, each CONTEXT the size-prefixed $QRP.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-request",
+              "allowedTypes": [
+                {
+                  "schemaName": "HttpRequest.fbs",
+                  "fileIdentifier": "HREQ",
+                  "rootTypeName": "HttpRequest",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 16,
+          "required": false
+        },
+        {
+          "portId": "refusal",
+          "description": "A $QRP KIND Error for foundation/http-respond when the request cannot be served.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-qrp",
+              "allowedTypes": [
+                {
+                  "schemaName": "QRP.fbs",
+                  "fileIdentifier": "$QRP",
+                  "rootTypeName": "QRP",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "translate",
+      "displayName": "Translate the upstream answer",
+      "description": "Reads the upstream HttpResponse (status, media type and licence line checked) and its CONTEXT $QRP, and emits the $QRP on \"decision\" with the page on \"page\": a $QRP header (KIND Page, FILE_IDENTIFIER $SPW, RECORD_COUNT, NEXT_CURSOR, ETAG = SHA-256 of the records, AS_OF_MS = RETRIEVED_MS) and the selected size-prefixed $SPW records with $PVN provenance, after CURSOR, within FROM/TO_EPOCH_MS and FILTERS, at most LIMIT. An upstream failure is a $QRP KIND Error, HTTP_STATUS 502, on \"decision\" and no page. Nothing is stored.",
+      "inputPorts": [
+        {
+          "portId": "response",
+          "description": "The upstream HttpResponse; its CONTEXT is the $QRP plan_request sent.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-response",
+              "allowedTypes": [
+                {
+                  "schemaName": "HttpResponse.fbs",
+                  "fileIdentifier": "HRSP",
+                  "rootTypeName": "HttpResponse",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 16,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig, the same keys for every method: source_url (String, https; default the GFZ nowcast table), timeout_ms (whole Number, 1000 to 120000; default 30000). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                {
+                  "schemaName": "ModuleConfig.fbs",
+                  "fileIdentifier": "MCFG",
+                  "rootTypeName": "ModuleConfig",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "decision",
+          "description": "The request as served (its ETAG is the client's If-None-Match), or a $QRP KIND Error.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-qrp",
+              "allowedTypes": [
+                {
+                  "schemaName": "QRP.fbs",
+                  "fileIdentifier": "$QRP",
+                  "rootTypeName": "QRP",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "page",
+          "description": "The page stream: one size-prefixed $QRP header, then RECORD_COUNT size-prefixed $SPW.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-qrp",
+              "allowedTypes": [
+                {
+                  "schemaName": "QRP.fbs",
+                  "fileIdentifier": "$QRP",
+                  "rootTypeName": "QRP",
+                  "wireFormat": "flatbuffer"
+                }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    }
+  ]
+}

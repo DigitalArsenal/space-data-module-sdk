@@ -1,0 +1,148 @@
+{
+  "programId": "__FLOW_ID_PREFIX__-proxy",
+  "name": "__MODULE_NAME__ pass-through proxy",
+  "version": "0.1.0",
+  "engineLinkage": "bridge",
+  "description": "TODO: describe the source. Mounted at /api/v1/source/__MODULE_NAME__/records: the host delivers each request as one $HTQ; __MODULE_NAME__'s plan_request decodes it into a $QRP in WASM and emits the upstream HttpRequest (CONTEXT = the $QRP) -> hostcap/http-request -> translate, which emits the $QRP decision and the page ($QRP header + size-prefixed SDS records) -> foundation/http-respond respond_query -> one $HTR. A request plan_request cannot serve goes straight to the responder as a $QRP Error. Nothing is stored: the node keeps only the source's $DSR (flows/__MODULE_NAME__-probe.flow.json). In space-data-network-modules this file lives in the repository's flows/ directory.",
+  "api": {
+    "basePath": "/api/v1/source/__MODULE_NAME__",
+    "tag": "source",
+    "tagDescription": "Pass-through records of the external source __MODULE_NAME__, read from upstream on every request and never stored on the node.",
+    "routes": [
+      {
+        "path": "/records",
+        "method": "GET",
+        "operationId": "get__MODULE_NAME_CAMEL__Records",
+        "anonymous": true,
+        "summary": "Records of the source, by pass-through",
+        "description": "Query parameters are $QRP fields named as in the IDL (the grammar in space-data-module-sdk docs/data-proxy.md): SCHEMA_NAME (required), FROM_EPOCH_MS, TO_EPOCH_MS, LIMIT, CURSOR, FILTERS=<FIELD>:<OP>:<VALUE> (repeatable). The answer is a size-prefixed stream: one $QRP page header, then RECORD_COUNT records; 304 when If-None-Match equals the page ETAG; a $QRP KIND Error with 400, 404, 405 or 502 otherwise."
+      },
+      {
+        "path": "/records",
+        "method": "POST",
+        "operationId": "post__MODULE_NAME_CAMEL__Records",
+        "anonymous": true,
+        "summary": "Records of the source, by pass-through ($QRP body)",
+        "description": "The body is exactly one size-prefixed $QRP KIND Request setting only the GET form's fields; the answer is the GET form's."
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "nodeId": "plan",
+      "pluginId": "__PLUGIN_ID__",
+      "methodId": "plan_request",
+      "kind": "transform",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "fetch",
+      "pluginId": "com.digitalarsenal.hostcap.http-request",
+      "methodId": "request",
+      "kind": "transform",
+      "capabilities": [
+        "http"
+      ],
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "translate",
+      "pluginId": "__PLUGIN_ID__",
+      "methodId": "translate",
+      "kind": "transform",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "respond",
+      "pluginId": "com.digitalarsenal.foundation.http-respond",
+      "methodId": "respond_query",
+      "kind": "responder",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "egress",
+      "pluginId": "sdn.flow.egress",
+      "methodId": "emit",
+      "kind": "sink",
+      "drainPolicy": "single-shot"
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "plan-fetch-request",
+      "fromNodeId": "plan",
+      "fromPortId": "upstream",
+      "toNodeId": "fetch",
+      "toPortId": "request",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "plan-respond-decision",
+      "fromNodeId": "plan",
+      "fromPortId": "refusal",
+      "toNodeId": "respond",
+      "toPortId": "decision",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "fetch-translate",
+      "fromNodeId": "fetch",
+      "fromPortId": "response",
+      "toNodeId": "translate",
+      "toPortId": "response",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "translate-respond",
+      "fromNodeId": "translate",
+      "fromPortId": "decision",
+      "toNodeId": "respond",
+      "toPortId": "decision",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "translate-respond",
+      "fromNodeId": "translate",
+      "fromPortId": "page",
+      "toNodeId": "respond",
+      "toPortId": "page",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "respond-egress",
+      "fromNodeId": "respond",
+      "fromPortId": "response",
+      "toNodeId": "egress",
+      "toPortId": "response",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    }
+  ],
+  "triggers": [
+    {
+      "triggerId": "http-request",
+      "kind": "http-request",
+      "source": "host-http",
+      "description": "One $HTQ HttpRequest envelope per invocation, pumped by the host at the flow ingress."
+    }
+  ],
+  "triggerBindings": [
+    {
+      "triggerId": "http-request",
+      "targetNodeId": "plan",
+      "targetPortId": "http",
+      "backpressurePolicy": "queue",
+      "queueDepth": 16
+    }
+  ],
+  "requiredPlugins": [
+    "__PLUGIN_ID__",
+    "com.digitalarsenal.hostcap.http-request",
+    "com.digitalarsenal.foundation.http-respond"
+  ]
+}

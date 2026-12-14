@@ -1,0 +1,114 @@
+{
+  "programId": "__FLOW_ID_PREFIX__-probe",
+  "name": "__MODULE_NAME__ metadata probe ($DSR)",
+  "version": "0.1.0",
+  "engineLinkage": "bridge",
+  "description": "TODO: describe the source's cadence. A timer fires __MODULE_NAME__'s describe (the source as configured: one $DSR) and probe_requests (cheap upstream probes, each CONTEXT a $DSR target) -> hostcap/http-request -> fold_probe, which folds every probe answer into the $DSR: revision, freshness, record counts, status. The folded $DSR leaves on egress.source for the node's source-metadata store (GET /api/v1/source/__MODULE_NAME__). The timer's interval is the $DSR REFRESH_CADENCE_S. No records are read into the node. In space-data-network-modules this file lives in the repository's flows/ directory.",
+  "nodes": [
+    {
+      "nodeId": "describe",
+      "pluginId": "__PLUGIN_ID__",
+      "methodId": "describe",
+      "kind": "transform",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "probe",
+      "pluginId": "__PLUGIN_ID__",
+      "methodId": "probe_requests",
+      "kind": "transform",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "fetch",
+      "pluginId": "com.digitalarsenal.hostcap.http-request",
+      "methodId": "request",
+      "kind": "transform",
+      "capabilities": [
+        "http"
+      ],
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "fold",
+      "pluginId": "__PLUGIN_ID__",
+      "methodId": "fold_probe",
+      "kind": "transform",
+      "drainPolicy": "single-shot"
+    },
+    {
+      "nodeId": "egress",
+      "pluginId": "sdn.flow.egress",
+      "methodId": "emit",
+      "kind": "sink",
+      "drainPolicy": "single-shot"
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "describe-fold",
+      "fromNodeId": "describe",
+      "fromPortId": "source",
+      "toNodeId": "fold",
+      "toPortId": "source",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "probe-fetch-request",
+      "fromNodeId": "probe",
+      "fromPortId": "requests",
+      "toNodeId": "fetch",
+      "toPortId": "request",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "fetch-fold",
+      "fromNodeId": "fetch",
+      "fromPortId": "response",
+      "toNodeId": "fold",
+      "toPortId": "response",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "edgeId": "fold-egress",
+      "fromNodeId": "fold",
+      "fromPortId": "source",
+      "toNodeId": "egress",
+      "toPortId": "source",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    }
+  ],
+  "triggers": [
+    {
+      "triggerId": "__MODULE_NAME_SNAKE___probe",
+      "kind": "timer",
+      "source": "host-cron",
+      "defaultIntervalMs": 10800000,
+      "description": "TODO: the source's own update cadence, equal to the $DSR REFRESH_CADENCE_S. Every 3 hours here: GFZ updates the nowcast table with each 3-hour Kp interval."
+    }
+  ],
+  "triggerBindings": [
+    {
+      "triggerId": "__MODULE_NAME_SNAKE___probe",
+      "targetNodeId": "describe",
+      "targetPortId": "tick",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    },
+    {
+      "triggerId": "__MODULE_NAME_SNAKE___probe",
+      "targetNodeId": "probe",
+      "targetPortId": "tick",
+      "backpressurePolicy": "queue",
+      "queueDepth": 1
+    }
+  ],
+  "requiredPlugins": [
+    "__PLUGIN_ID__",
+    "com.digitalarsenal.hostcap.http-request"
+  ]
+}

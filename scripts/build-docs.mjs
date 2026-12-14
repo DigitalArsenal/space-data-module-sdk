@@ -114,6 +114,7 @@ const NAV = [
       { out: "flatsql-streaming-standard.html", src: "flatsql-streaming-standard.md", title: "FlatSQL streaming standard" },
       { out: "secrets-capability.html", src: "secrets-capability.md", title: "Credential lanes" },
       { out: "protocol-installation.html", src: "protocol-installation.md", title: "Protocol installation" },
+      { out: "data-proxy.html", src: "data-proxy.md", title: "Data proxy sources" },
       { out: "gpu-module-abi.html", src: "gpu-module-abi.md", title: "GPU module ABI" },
       { out: "module-bundle-runtime-plan.html", src: "module-bundle-runtime-plan.md", title: "Module bundle runtime" },
       { out: "isomorphic-sdn-runtime-plan.html", src: "isomorphic-sdn-runtime-plan.md", title: "Isomorphic SDN runtime" },

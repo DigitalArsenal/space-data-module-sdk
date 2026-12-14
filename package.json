@@ -1,6 +1,6 @@
 {
   "name": "space-data-module-sdk",
-  "version": "0.17.1",
+  "version": "0.18.1",
   "license": "Apache-2.0",
   "description": "Module SDK for building, validating, signing, and deploying WebAssembly modules on the Space Data Network.",
   "type": "module",
@@ -54,6 +54,7 @@
     "./flow/wasmedge": "./src/flow/wasmedgeFlowHost.js",
     "./flow/compiler": "./src/flow/flowCompiler.js",
     "./http": "./src/http/index.js",
+    "./proxy": "./src/proxy/index.js",
     "./runtime-contracts": "./src/standards/runtimeContracts.js",
     "./host/browser-edge-shims": "./src/host/browserEdgeShims.js",
     "./host/wasi-shim": "./src/host/wasiShim.js",

@@ -66,6 +66,7 @@ WasmEdge, which breaks tri-runtime isomorphism. Modules must be EH-free.
 - [FlatSQL streaming standard](https://digitalarsenal.github.io/space-data-module-sdk/flatsql-streaming-standard.html)
 - [Credential lanes](https://digitalarsenal.github.io/space-data-module-sdk/secrets-capability.html)
 - [Protocol installation](https://digitalarsenal.github.io/space-data-module-sdk/protocol-installation.html)
+- [Data proxy sources](https://digitalarsenal.github.io/space-data-module-sdk/data-proxy.html)
 - [GPU module ABI](https://digitalarsenal.github.io/space-data-module-sdk/gpu-module-abi.html)
 - [Module bundle runtime](https://digitalarsenal.github.io/space-data-module-sdk/module-bundle-runtime-plan.html)
 - [Isomorphic SDN runtime](https://digitalarsenal.github.io/space-data-module-sdk/isomorphic-sdn-runtime-plan.html)

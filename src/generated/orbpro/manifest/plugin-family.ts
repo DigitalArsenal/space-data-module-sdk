@@ -25,4 +25,5 @@ export enum PluginFamily {
   EXPORTER = 16,
   PUBLISHER = 17,
   BASILISK = 18,
+  DATA_PROXY = 19,
 }

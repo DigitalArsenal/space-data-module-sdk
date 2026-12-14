@@ -103,6 +103,7 @@ import {
   TriggerKind,
 } from "../generated/orbpro/flow.js";
 import { DrainPolicy, PluginFamily } from "../generated/orbpro/manifest.js";
+import { dataProxyFlowIssues } from "../compliance/dataProxyFamily.js";
 
 const RUNTIME_TEMPLATE_PATH = fileURLToPath(
   new URL("./runtime-src/flow_runtime.cpp", import.meta.url),
@@ -1756,6 +1757,8 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
 
   const resolvedByNodeId = new Map(resolvedNodes.map((entry) => [entry.node.nodeId, entry]));
   const edgeTypeContracts = Array(edges.length).fill(null);
+  // A flow that runs a data_proxy holds no ingest lane (src/compliance/dataProxyFamily.js).
+  issues.push(...dataProxyFlowIssues(flow, resolvedNodes));
 
   for (const entry of resolvedNodes) {
     if (entry.dispatchModel !== "host" || !isHostModelNode(entry.node)) continue;
