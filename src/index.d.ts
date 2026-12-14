@@ -1732,6 +1732,11 @@ export function getFlatbuffersCppRuntimeHeaders(): Promise<
 
 export function getInvokeCppSchemaHeaders(): Promise<Record<string, string>>;
 
+export function generateSdsCppHeaders(
+  codes: string[],
+  options?: { standardsRoot?: string },
+): Promise<{ header: string; families: string[] }>;
+
 export type {
   EmceptionCommandResult,
   SharedEmceptionFileContent,

@@ -249,6 +249,7 @@ function printUsage() {
   space-data-module check --manifest ./manifest.json --wasm ./dist/module.wasm
   space-data-module compile --manifest ./manifest.json --source ./src/module.c --out ./dist/module.wasm [--prebuilt-libraries ./dist/guest-link/metadata.json] [--thread-model wasi-sequential]
   space-data-module init --family propagator --name my-propagator
+  space-data-module init --family data-source --name my-source
   space-data-module init --family propagator --name my-propagator --out ./modules/my-propagator [--plugin-id com.orbpro.my.propagator] [--force] [--json]
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./fixtures/parity/basic.json
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./f.json --lanes browser,wasmedge,docker-wasmedge [--json]
@@ -679,7 +680,7 @@ async function runCompile(argv) {
   return result.report.ok ? 0 : 1;
 }
 
-// space-data-module init --family propagator --name <module-name>
+// space-data-module init --family <propagator|data-source|...> --name <module-name>
 //   [--out <dir>] [--plugin-id <id>] [--force] [--json]
 //
 // Scaffolds a new SDN WASM module skeleton from templates/<family>-module/.

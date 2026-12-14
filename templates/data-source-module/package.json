@@ -1,0 +1,19 @@
+{
+  "name": "space-data-network-module-data-source-__MODULE_NAME__",
+  "version": "0.1.0",
+  "description": "__MODULE_NAME__: an SDN data-source module scaffolded from the space-data-module-sdk data-source-module template.",
+  "private": true,
+  "type": "module",
+  "sdn-module": "./dist/isomorphic/module.wasm",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/__MODULE_NAME__.e2e.mjs"
+  },
+  "dependencies": {
+    "space-data-module-sdk": "__SDK_VERSION__",
+    "spacedatastandards.org": "__SDS_VERSION__"
+  },
+  "devDependencies": {
+    "flatbuffers": "__FLATBUFFERS_VERSION__"
+  }
+}
