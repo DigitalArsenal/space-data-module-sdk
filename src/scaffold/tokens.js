@@ -9,22 +9,28 @@ import { readFileSync } from "node:fs";
 
 export const SCAFFOLD_TOKEN_NAMES = Object.freeze([
   "MODULE_NAME",
+  "MODULE_FAMILY",
   "PLUGIN_ID",
+  "PACKAGE_NAME",
+  "FLOW_PROGRAM_ID",
   "MODULE_NAME_SNAKE",
   "MODULE_NAME_CAMEL",
-  // Pins read from this SDK's own package.json, so a scaffolded package.json
-  // never restates (and never goes stale against) the SDK that wrote it.
+  // Exact pins. The SDK pins itself (its own package.json version); the rest
+  // come from templates/pins.json, the releases current when this SDK was
+  // released. esbuild (the parity harness's browser lane) is this SDK's own
+  // dependency, so a scaffold neither pins nor can lose it.
   "SDK_VERSION",
   "SDS_VERSION",
   "FLATBUFFERS_VERSION",
-  // The parity harness's browser lane bundles its page with esbuild, which
-  // this SDK keeps as a devDependency: a module that runs the harness pins it.
-  "ESBUILD_VERSION",
 ]);
 
 const sdkPackage = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
+const templatePins = JSON.parse(
+  readFileSync(new URL("../../templates/pins.json", import.meta.url), "utf8"),
+);
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 
 const TOKEN_PATTERN = new RegExp(
   `__(${SCAFFOLD_TOKEN_NAMES.join("|")})__`,
@@ -69,34 +75,67 @@ export function toCamelCase(name) {
     .join("");
 }
 
+/** `data_source` or `data-source` -> `data-source`: the CLI and directory spelling. */
+export function toFamilyKebab(family) {
+  return String(family ?? "").trim().toLowerCase().replace(/_/g, "-");
+}
+
 /**
- * `com.orbpro.<module-name-with-dots>` — the documented default `--plugin-id`
- * when the author does not supply one. Hyphens become dots so the plugin id
- * reads as reverse-DNS-style segments, matching how the SDK's own examples
- * namespace multi-word module ids.
+ * `com.digitalarsenal.<family>.<name>` — the default `--plugin-id`, the
+ * convention of the space-data-network-modules repository, where the module
+ * lives at `<family>/<name>/` (`com.digitalarsenal.data-source.dsn-now-source`
+ * at `data-source/dsn-now-source`). A module published elsewhere passes its own
+ * `--plugin-id`.
  */
-export function defaultPluginId(name) {
-  return `com.orbpro.${name.replace(/-/g, ".")}`;
+export function defaultPluginId(name, family) {
+  const kebab = toFamilyKebab(family);
+  if (!kebab) throw new Error("defaultPluginId needs the module family.");
+  return `com.digitalarsenal.${kebab}.${name}`;
+}
+
+/** `@digitalarsenal/sdn-module-<family>-<name>`, as the modules repository names its packages. */
+export function defaultPackageName(name, family) {
+  return `@digitalarsenal/sdn-module-${toFamilyKebab(family)}-${name}`;
+}
+
+/**
+ * The scaffold's flow program id: the plugin id's first two reverse-DNS
+ * segments, then `flows.<name>-ingest` (`com.digitalarsenal.flows.dsn-now-ingest`
+ * in the modules repository).
+ */
+export function defaultFlowProgramId(name, pluginId) {
+  const org = String(pluginId).split(".").slice(0, 2).join(".");
+  return `${org}.flows.${name}-ingest`;
+}
+
+function exactPin(dependency) {
+  const pin = templatePins[dependency];
+  if (typeof pin !== "string" || !EXACT_VERSION.test(pin)) {
+    throw new Error(`templates/pins.json must pin ${dependency} to an exact version, not ${JSON.stringify(pin)}.`);
+  }
+  return pin;
 }
 
 /**
  * Build the full token -> replacement-string map for one scaffold run.
  */
-export function buildTokenMap({ name, pluginId }) {
+export function buildTokenMap({ family, name, pluginId }) {
   assertValidModuleName(name);
   const resolvedPluginId =
     typeof pluginId === "string" && pluginId.trim().length > 0
       ? pluginId.trim()
-      : defaultPluginId(name);
+      : defaultPluginId(name, family);
   return {
     MODULE_NAME: name,
+    MODULE_FAMILY: toFamilyKebab(family),
     PLUGIN_ID: resolvedPluginId,
+    PACKAGE_NAME: defaultPackageName(name, family),
+    FLOW_PROGRAM_ID: defaultFlowProgramId(name, resolvedPluginId),
     MODULE_NAME_SNAKE: toSnakeCase(name),
     MODULE_NAME_CAMEL: toCamelCase(name),
     SDK_VERSION: sdkPackage.version,
-    SDS_VERSION: sdkPackage.dependencies["spacedatastandards.org"],
-    FLATBUFFERS_VERSION: sdkPackage.dependencies.flatbuffers,
-    ESBUILD_VERSION: sdkPackage.devDependencies.esbuild,
+    SDS_VERSION: exactPin("spacedatastandards.org"),
+    FLATBUFFERS_VERSION: exactPin("flatbuffers"),
   };
 }
 

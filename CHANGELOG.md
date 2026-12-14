@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.17.0
+
+### The data-source template, after its first real use (stack #2366)
+
+DSN Now (`data-source/dsn-now-source`, stack #2301) was the first module scaffolded from the
+0.16.1 template. Its ten findings, fixed here and each asserted by
+`scripts/e2e/data-source-template.mjs`:
+
+1. **Names follow space-data-network-modules.** The default `--plugin-id` is
+   `com.digitalarsenal.<family>.<name>` (it was `com.orbpro.<name-with-dots>`), for every
+   family; the data-source package is `@digitalarsenal/sdn-module-<family>-<name>`. A module
+   published elsewhere passes `--plugin-id`.
+2. **Exact, current pins.** The scaffold pins this SDK, `spacedatastandards.org` 1.338.0 and
+   `flatbuffers` 25.9.23 exactly (`templates/pins.json`, the npm latest at release; the E2E
+   refuses a range or a stale pin). This SDK's own `spacedatastandards.org` pin is unchanged.
+3. **`build.mjs` writes `dist/guest-link`** (`module-link.o`, `metadata.json`) through
+   `writeGuestLinkFiles`, and `dist/build-provenance.json` through the new
+   `writeBuildProvenance` (`space-data-module-sdk/compiler`). It holds no `JSON.stringify`.
+4. **`generateSdsCppHeaders` generates each family once.** Every family named and every family
+   it includes is generated on its own, in dependency order, so a shared include (RFM through
+   SIT and TDM) is no longer defined twice. The output is byte-identical to the modules
+   repository's `scripts/lib/sds-cpp-headers.mjs`: C++17, so **SDS enums are scoped**
+   (`pvnSourceKind::Observation`; was `pvnSourceKind_Observation`). `families` is in
+   dependency order.
+5. **Every generated `Pack` call passes `nullptr`** (the rehasher), and records are appended by
+   a generic `appendRecord<Table>(...)`: called through a template or a pointer, a function has
+   no default arguments.
+6. **One SHA-256.** `space_data_module_sha256.hpp` (`sdm::sha256_hex`, `sdm::Sha256`) is staged
+   in every compile beside `typedHostcall.hpp`; the template's inline copy is gone.
+7. **Typed configuration that grows.** Each method reads its `ModuleConfig` through one key
+   table (`readConfig`: String, bounded Number, Bool; unknown, repeated, mistyped or
+   out-of-range keys refused). `plan_requests` now takes `timeout_ms` beside `source_url`. The
+   E2E runs the stack's `typed-config` measurement on the scaffold: 0 findings.
+8. **esbuild is a dependency of this SDK** (exact 0.28.2), not a devDependency: the parity
+   harness's browser lane imports it, so every consumer gets it (stack #2320). The scaffold no
+   longer pins it; the `__ESBUILD_VERSION__` token is gone.
+9. **`space-data-module init --help`** (and `-h`) prints the init page; `<command> --help`
+   exits 0 for every command.
+10. **The scaffold carries its flow**, `flows/<name>-ingest.flow.json`: timer,
+    `hostcap/http-request`, `hostcap/storage-ingest`, and one record type per egress port
+    (`egress.notice` FlowNotice, `egress.result` IngestResult). `flow check` is right to refuse
+    two record types on one egress port: each becomes an output port of the compiled flow, and a
+    module output port carries exactly one type (`invalid-accepted-type-set-count`). Its message
+    now says so and how to split the port.
+
+New scaffold tokens: `__MODULE_FAMILY__`, `__PACKAGE_NAME__`, `__FLOW_PROGRAM_ID__`.
+
 ## 0.16.1
 
 ### The data-source template installs what its E2E runs (stack #2295)

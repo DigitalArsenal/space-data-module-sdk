@@ -2,7 +2,8 @@
  * __MODULE_NAME__ end to end, on the ONE built artifact (dist/isomorphic/module.wasm):
  *
  *   1. validateArtifactWithStandards at this module's spacedatastandards.org pin;
- *   2. its ML-DSA-65 signature, when the build signed it (signer=test is the SDK test key);
+ *   2. its ML-DSA-65 signature, when the build signed it (signer=test is the SDK test key), and the
+ *      guest-link object (dist/guest-link) a flow links it from;
  *   3. the same module bytes on the browser lane (Chromium headless shell, COOP/COEP,
  *      SharedArrayBuffer) and native WasmEdge (the SDK's pinned version), at thread counts 1
  *      and 4: identical exit classes and byte-identical responses, through the SDK parity
@@ -59,8 +60,9 @@ const response = (status) => ({ portId: "response", typeRef: type("HttpResponse.
 
 const cases = [
   { id: "plan-default", expect: "ok", request: { methodId: "plan_requests", inputs: [tick] } },
-  { id: "plan-source-url", expect: "ok", request: { methodId: "plan_requests",
-    inputs: [tick, config({ source_url: "https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt" })] } },
+  { id: "plan-config", expect: "ok", request: { methodId: "plan_requests",
+    inputs: [tick, config({ source_url: "https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt", timeout_ms: 60000 })] } },
+  { id: "plan-config-refused", expect: "ok", request: { methodId: "plan_requests", inputs: [tick, config({ timeout_ms: 500 })] } },
   { id: "parse-complete-days", expect: "ok", request: { methodId: "parse_records", inputs: [response(200)] } },
   { id: "parse-partial-days", expect: "ok", request: { methodId: "parse_records", inputs: [response(200), config({ include_partial_days: true })] } },
   // A refusal is an in-band error response (exit 0, status != 0): its bytes are compared too.
@@ -94,6 +96,17 @@ try {
     console.log("NOTE unsigned build (node build.mjs --unsigned): no signature to verify");
   }
 
+  stage = "guest-link";
+  const linkObject = await fs.readFile(path.join(root, "dist", "guest-link", "module-link.o"));
+  const link = JSON.parse(await fs.readFile(path.join(root, "dist", "guest-link", "metadata.json"), "utf8"));
+  assert.ok(linkObject.length > 0 && linkObject.subarray(0, 4).equals(Buffer.from([0, 0x61, 0x73, 0x6d])), "module-link.o is a wasm object");
+  assert.equal(link.threadModel, manifest.threadModel);
+  assert.equal(link.symbolPrefix, provenance.guestLink.symbolPrefix);
+  assert.deepEqual(Object.keys(link.methodSymbols).sort(), manifest.methods.map((m) => m.methodId).sort());
+  assert.equal(createHash("sha256").update(linkObject).digest("hex"), provenance.guestLink.objectSha256);
+  console.log(`PASS guest-link dist/guest-link/module-link.o (${linkObject.length} B, ${link.threadModel}), ` +
+    `methods ${Object.keys(link.methodSymbols).sort().join(", ")}`);
+
   stage = "parity";
   const plan = await normalizeParityFixture({ name: "__MODULE_NAME__", threadCounts: [1, 4], cases });
   const stdout = {};
@@ -116,12 +129,15 @@ try {
   };
 
   stage = "plan outputs";
-  for (const [caseId, url] of [["plan-default", sourceUrl],
-    ["plan-source-url", "https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt"]]) {
+  for (const [caseId, url, timeoutMs] of [["plan-default", sourceUrl, 30000],
+    ["plan-config", "https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt", 60000]]) {
     const request = decodeHttpRequest(out(caseId).port("request"));
     assert.deepEqual({ method: request.method, url: request.url, headers: request.headers, timeoutMs: request.timeoutMs, maxBytes: request.maxBytes },
-      { method: "GET", url, headers: { accept: "text/plain" }, timeoutMs: 30000, maxBytes: 8 * 1024 * 1024 }, caseId);
+      { method: "GET", url, headers: { accept: "text/plain" }, timeoutMs, maxBytes: 8 * 1024 * 1024 }, caseId);
   }
+  const badConfig = out("plan-config-refused").decoded;
+  assert.deepEqual([badConfig.statusCode !== 0, badConfig.errorCode, badConfig.errorMessage, badConfig.outputs.length],
+    [true, "invalid-config", "config.timeout_ms must be a whole Number from 1000 to 120000", 0]);
 
   stage = "parse outputs";
   const sha256 = createHash("sha256").update(fixture).digest("hex");
@@ -164,7 +180,8 @@ try {
   const refused = decodePluginInvokeResponse(stdout[`${lanes[0]}/parse-http-404/1`]);
   assert.notEqual(refused.statusCode, 0);
   assert.deepEqual([refused.errorCode, refused.errorMessage, refused.outputs.length], ["source-refused", "source answered HTTP 404", 0]);
-  console.log("PASS outputs: HttpRequest x2, $SPW 2 complete + 1 partial day against the published GFZ rows, IngestRequest, FlowNotice, HTTP 404 refused");
+  console.log("PASS outputs: HttpRequest x2 (config source_url + timeout_ms; timeout_ms 500 refused), $SPW 2 complete + 1 partial day " +
+    "against the published GFZ rows, IngestRequest, FlowNotice, HTTP 404 refused");
   console.log("E2E PASS");
 } catch (error) {
   console.error(`E2E FAIL (${stage}): ${error.message}`);

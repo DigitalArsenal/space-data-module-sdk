@@ -89,8 +89,8 @@ test("init --family propagator --name <name> scaffolds a complete, token-clean t
   assert.equal(result.ok, true);
   assert.equal(result.family, "propagator");
   assert.equal(result.name, "foo-bar");
-  // Documented default: com.orbpro.<name-with-dashes-as-dots>.
-  assert.equal(result.pluginId, "com.orbpro.foo.bar");
+  // Documented default: com.digitalarsenal.<family>.<name> (the modules repository's convention).
+  assert.equal(result.pluginId, "com.digitalarsenal.propagator.foo-bar");
   assert.equal(result.outDir, outDir);
 
   assert.deepEqual(result.files, [...result.files].sort(), "files list is sorted");
@@ -112,7 +112,7 @@ test("init --family propagator --name <name> scaffolds a complete, token-clean t
   const manifest = JSON.parse(
     await readFile(path.join(outDir, "plugin-manifest.json"), "utf8"),
   );
-  assert.equal(manifest.pluginId, "com.orbpro.foo.bar");
+  assert.equal(manifest.pluginId, "com.digitalarsenal.propagator.foo-bar");
   assert.equal(manifest.pluginFamily, "propagator");
   assert.equal(manifest.buildArtifacts?.[0]?.path, "dist/isomorphic/module.wasm");
   // The reference propagator this template is derived from is
@@ -146,11 +146,11 @@ test("init --family propagator --name <name> scaffolds a complete, token-clean t
   // the (unsubstituted) "camelCase" label text survived.
   assert.match(readme, /`fooBar`/);
   assert.match(readme, /`foo_bar`/);
-  assert.match(readme, /`com\.orbpro\.foo\.bar`/);
+  assert.match(readme, /`com\.digitalarsenal\.propagator\.foo-bar`/);
   assert.match(readme, /foo-bar/);
 });
 
-test("a --plugin-id override wins over the com.orbpro.<name> default", async () => {
+test("a --plugin-id override wins over the com.digitalarsenal.<family>.<name> default", async () => {
   const outDir = await makeTempDir("scaffold-pluginid-");
   const result = await scaffoldModule({
     family: "propagator",
@@ -251,7 +251,7 @@ test("CLI: init writes the scaffold and --json reports the same shape as the API
   const result = JSON.parse(stdout);
   assert.equal(result.ok, true);
   assert.equal(result.name, "cli-demo");
-  assert.equal(result.pluginId, "com.orbpro.cli.demo");
+  assert.equal(result.pluginId, "com.digitalarsenal.propagator.cli-demo");
   await assertNoLeftoverTokens(outDir);
 });
 
@@ -291,4 +291,32 @@ test("CLI: an unrecognized flag still errors (init did not weaken parseArgs)", a
 test("CLI: help lists the init verb", async () => {
   const { stdout } = await execFileAsync(process.execPath, [cliPath, "help"]);
   assert.match(stdout, /space-data-module init --family propagator --name/);
+});
+
+test("CLI: init --help (and -h) prints the init page and exits 0", async () => {
+  for (const flag of ["--help", "-h"]) {
+    const { stdout } = await execFileAsync(process.execPath, [cliPath, "init", flag]);
+    assert.match(stdout, /--family\s+one of: data-source, estimation, propagator/);
+    assert.match(stdout, /default com\.digitalarsenal\.<family>\.<name>/);
+  }
+});
+
+test("data-source scaffold: modules-repo names, exact pins, its flow", async () => {
+  const outDir = await makeTempDir("scaffold-data-source-");
+  const result = await scaffoldModule({ family: "data-source", name: "dsn-demo-source", outDir });
+  assert.equal(result.pluginId, "com.digitalarsenal.data-source.dsn-demo-source");
+  await assertNoLeftoverTokens(outDir);
+  const pkg = JSON.parse(await readFile(path.join(outDir, "package.json"), "utf8"));
+  assert.equal(pkg.name, "@digitalarsenal/sdn-module-data-source-dsn-demo-source");
+  for (const [dep, pin] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) {
+    assert.match(pin, /^\d+\.\d+\.\d+$/, `${dep} ${pin}`);
+  }
+  assert.equal(pkg.devDependencies.esbuild, undefined);
+  const flow = JSON.parse(await readFile(path.join(outDir, "flows", "dsn-demo-source-ingest.flow.json"), "utf8"));
+  assert.equal(flow.programId, "com.digitalarsenal.flows.dsn-demo-source-ingest");
+  const custom = await scaffoldModule({
+    family: "data-source", name: "x-source", pluginId: "org.example.data-source.x-source", outDir: await makeTempDir("scaffold-ds-id-"),
+  });
+  const customFlow = JSON.parse(await readFile(path.join(custom.outDir, "flows", "x-source-ingest.flow.json"), "utf8"));
+  assert.equal(customFlow.programId, "org.example.flows.x-source-ingest");
 });
