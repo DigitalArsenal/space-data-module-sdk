@@ -48,53 +48,85 @@ export async function getFlatbuffersCppRuntimeHeaders() {
 
 const SDS_INCLUDE = /^\s*include\s+"\.\.\/([A-Z0-9_]+)\/main\.fbs"\s*;/gm;
 
+// flatc as the space-data-network-modules repository runs it for module sources
+// (scripts/lib/sds-cpp-headers.mjs, generateSdsHeaders): object API, C++17
+// (scoped enums: pvnSourceKind::Observation), field names as the IDL spells them.
+const SDS_CPP_FLAGS = Object.freeze(["--cpp", "--cpp-std", "c++17", "--gen-object-api", "--preserve-case", "--no-warnings"]);
+let sdsCppRun = 0;
+
 /**
  * One C++ translation-unit prefix (object API) for the SDS families a module
  * reads or writes, generated from the module's OWN spacedatastandards.org pin
  * (`standardsRoot`, default SPACE_DATA_STANDARDS_ROOT, else the SDK's pin).
- * Every included family is generated in (flatc --gen-all) and the code sits in
- * an anonymous namespace: a flow links several modules into one artifact, and
- * two modules built on different SDS releases must each keep their own layout.
+ *
+ * Every family named and every family it includes is generated ON ITS OWN, once,
+ * in dependency order (each family after the families it includes), its include
+ * guard renamed (every SDS header is "main_generated.h") and its includes
+ * dropped: a shared include (RFM, through both SIT and TDM) is defined once. The
+ * output is byte-identical to the modules repository's generateSdsHeaders for
+ * the same families and pin. The code sits in an anonymous namespace: a flow
+ * links several modules into one artifact, and two modules built on different
+ * SDS releases must each keep their own layout.
  *
  * @param {string[]} codes - SDS family codes, e.g. ["SPW"].
  * @param {{standardsRoot?: string}} [options]
- * @returns {Promise<{header: string, families: string[]}>}
+ * @returns {Promise<{header: string, families: string[]}>} families in dependency order.
  */
 export async function generateSdsCppHeaders(codes, options = {}) {
   const root = path.resolve(
     options.standardsRoot ?? process.env.SPACE_DATA_STANDARDS_ROOT ?? SDS_ROOT,
   );
+  const sources = new Map();
   const families = [];
-  const files = {};
+  const visiting = new Set();
   const visit = async (code) => {
     if (!/^[A-Z0-9_]+$/.test(String(code))) {
       throw new Error(`generateSdsCppHeaders: "${code}" is not an SDS family code.`);
     }
     if (families.includes(code)) return;
+    if (visiting.has(code)) throw new Error(`generateSdsCppHeaders: include cycle through ${code}.`);
+    visiting.add(code);
     const source = await readFile(path.join(root, "schema", code, "main.fbs"), "utf8");
-    files[`/sds/${code}/main.fbs`] = source;
-    families.push(code);
+    sources.set(code, source);
     for (const match of source.matchAll(SDS_INCLUDE)) await visit(match[1]);
+    visiting.delete(code);
+    families.push(code);
   };
   for (const code of codes) await visit(code);
   if (families.length === 0) throw new Error("generateSdsCppHeaders: name at least one SDS family.");
+
   const flatc = await loadFlatcRunner();
-  const parts = [];
-  for (const code of codes) {
-    const generated = flatc.generateCode(
-      { entry: `/sds/${code}/main.fbs`, files },
-      "cpp",
-      { genObjectApi: true, genAll: true, noWarnings: true },
-    )["main_generated.h"];
-    parts.push(
-      rewriteGeneratedHeaderGuard(generated, `FLATBUFFERS_GENERATED_SDS_${code}_MAIN_H_`)
-        .replace('#include "flatbuffers/flatbuffers.h"\n', ""),
-    );
+  const dir = `/sds-cpp-${++sdsCppRun}`;
+  const written = [];
+  try {
+    for (const code of families) {
+      const file = `${dir}/schemas/${code}/main.fbs`;
+      flatc.mountFile(file, sources.get(code));
+      written.push(file);
+    }
+    const headers = [];
+    for (const code of families) {
+      const out = `${dir}/out/${code}`;
+      flatc.mountFile(`${out}/.keep`, "");
+      written.push(`${out}/.keep`);
+      const result = flatc.runCommand([...SDS_CPP_FLAGS, "-I", `${dir}/schemas`, "-o", out, `${dir}/schemas/${code}/main.fbs`]);
+      if (result.code !== 0 || result.stderr.includes("error:")) {
+        throw new Error(`generateSdsCppHeaders: flatc failed for ${code} (${root}):\n${result.stderr || result.stdout}`);
+      }
+      written.push(`${out}/main_generated.h`);
+      headers.push(
+        rewriteGeneratedHeaderGuard(flatc.readFile(`${out}/main_generated.h`, { encoding: "utf8" }), `FLATBUFFERS_GENERATED_${code}_MAIN_H_`)
+          .replace(/^#include "main_generated\.h"\n/gm, ""),
+      );
+    }
+    const body = headers.join("\n").replaceAll('#include "flatbuffers/flatbuffers.h"\n', "");
+    return {
+      header: `#include "flatbuffers/flatbuffers.h"\nnamespace {\n${body}\n}  // namespace\n`,
+      families,
+    };
+  } finally {
+    for (const file of written) flatc.unlink(file);
   }
-  return {
-    header: `#include "flatbuffers/flatbuffers.h"\nnamespace {\n${parts.join("\n")}\n}  // namespace\n`,
-    families,
-  };
 }
 
 export async function getInvokeCppSchemaHeaders() {

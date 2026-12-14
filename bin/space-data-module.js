@@ -28,8 +28,16 @@ import {
   resolveFlowDependencies,
 } from "../src/flow/flowCompiler.js";
 
+const HELP_FLAGS = new Set(["--help", "-h"]);
+
 async function main(argv) {
   const [command, ...rest] = argv;
+  // `<command> --help` prints help and exits 0 for every command; init has its own page.
+  if (command && !HELP_FLAGS.has(command) && rest.some((arg) => HELP_FLAGS.has(arg))) {
+    if (command === "init") await printInitUsage();
+    else printUsage();
+    return 0;
+  }
   switch (command) {
     case "check":
       return runCheck(rest);
@@ -250,7 +258,8 @@ function printUsage() {
   space-data-module compile --manifest ./manifest.json --source ./src/module.c --out ./dist/module.wasm [--prebuilt-libraries ./dist/guest-link/metadata.json] [--thread-model wasi-sequential]
   space-data-module init --family propagator --name my-propagator
   space-data-module init --family data-source --name my-source
-  space-data-module init --family propagator --name my-propagator --out ./modules/my-propagator [--plugin-id com.orbpro.my.propagator] [--force] [--json]
+  space-data-module init --family data-source --name my-source --out ./data-source/my-source [--plugin-id com.example.data-source.my-source] [--force] [--json]
+  space-data-module init --help                                          (families with a template, defaults, what a scaffold holds)
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./fixtures/parity/basic.json
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./f.json --lanes browser,wasmedge,docker-wasmedge [--json]
   space-data-module parity ... --self-test-divergence docker-wasmedge   (fire drill: prove the diff fails loudly)
@@ -271,6 +280,27 @@ function printUsage() {
   space-data-module sign --wasm ./dist/module.wasm --key ./test/support/dev-module-signing-keypair.json [--out ./dist/module.signed.wasm]
   space-data-module verify --wasm ./dist/module.wasm --trusted <pubKeyHex[,pubKeyHex...]> [--require-signature]
   space-data-module verify --wasm ./dist/module.wasm --key ./test/support/dev-module-signing-keypair.json
+`);
+}
+
+async function printInitUsage() {
+  const { listScaffoldFamilies } = await import("../src/scaffold/index.js");
+  console.log(`Usage:
+  space-data-module init --family <family> --name <module-name> [--out <dir>] [--plugin-id <id>] [--force] [--json]
+
+Scaffolds a module from templates/<family>-module/ in this SDK.
+
+  --family     one of: ${listScaffoldFamilies().join(", ")} (an unknown family fails; there is no generic template)
+  --name       lowercase kebab-case module name, e.g. dsn-now-source
+  --out        output directory (default ./<name>); it must be empty unless --force
+  --plugin-id  default com.digitalarsenal.<family>.<name>, the space-data-network-modules
+               convention for a module at <family>/<name>/
+  --force      scaffold into a non-empty directory
+  --json       print the result as JSON
+
+The data-source template names its package @digitalarsenal/sdn-module-<family>-<name>, pins exact
+versions (this SDK, and the spacedatastandards.org and flatbuffers releases current when this SDK was
+released) and carries its ingest flow (flows/<name>-ingest.flow.json).
 `);
 }
 

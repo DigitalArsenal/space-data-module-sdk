@@ -1,6 +1,6 @@
 /**
- * Build __MODULE_NAME__ into dist/isomorphic/module.wasm: ONE artifact for the browser,
- * WasmEdge and the WasmEdge container alike.
+ * Build __MODULE_NAME__ into dist/: ONE dist/isomorphic/module.wasm for the browser, WasmEdge and the WasmEdge
+ * container alike, and the guest-link object a flow links it from.
  *
  *   SDM_MODULE_SIGNING_KEYPAIR_PATH=<keypair.json> node build.mjs   build and sign (ML-DSA-65)
  *   node build.mjs --unsigned                                        build, explicitly unsigned
@@ -8,9 +8,16 @@
  * There is no fallback key. Until go-live the key is the SDK's public test keypair
  * (space-data-module-sdk repository, test/support/dev-module-signing-keypair.json).
  *
- * The SDS header is generated from THIS module's spacedatastandards.org pin, so the ports
- * name schemas present at that pin. The compiler is the SDK's clang wasm32-wasip1-threads
- * lane (never emcc -pthread); threadModel is passed from the manifest explicitly.
+ *   dist/isomorphic/module.wasm      the module (signed unless --unsigned)
+ *   dist/guest-link/module-link.o    the prefixed guest-link object `space-data-module flow compile` links,
+ *   dist/guest-link/metadata.json    and its symbols (writeGuestLinkFiles)
+ *   dist/plugin-manifest.json        the manifest the artifact embeds
+ *   dist/build-provenance.json       SDK, SDS pin and families, compiler, digests, signer (writeBuildProvenance)
+ *
+ * The SDS header is generated from THIS module's spacedatastandards.org pin (each family once, in dependency
+ * order, C++17 scoped enums), so the ports name schemas present at that pin. The compiler is the SDK's clang
+ * wasm32-wasip1-threads lane (never emcc -pthread); threadModel is passed from the manifest explicitly. This
+ * script writes no JSON itself: the SDK's writers do.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -19,7 +26,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { signModuleArtifact } from "space-data-module-sdk/bundle";
-import { compileModuleFromSource, generateSdsCppHeaders } from "space-data-module-sdk/compiler";
+import {
+  compileModuleFromSource,
+  generateSdsCppHeaders,
+  writeBuildProvenance,
+  writeGuestLinkFiles,
+} from "space-data-module-sdk/compiler";
+
+// The SDS families the source reads or writes, by code (their includes come with them).
+const SDS_FAMILIES = ["SPW"];
 
 const unsigned = process.argv.includes("--unsigned");
 const keypairPath = process.env.SDM_MODULE_SIGNING_KEYPAIR_PATH;
@@ -39,10 +54,15 @@ const sdkVersion = JSON.parse(
   await fs.readFile(new URL("../package.json", import.meta.resolve("space-data-module-sdk")), "utf8"),
 ).version;
 
-const SDS_INCLUDE = '#include "SPW_generated.h"';
-if (!source.includes(SDS_INCLUDE)) throw new Error(`src/__MODULE_NAME_SNAKE__.cpp no longer has ${SDS_INCLUDE}.`);
-const sds = await generateSdsCppHeaders(["SPW"], { standardsRoot });
-const sourceCode = source.replace(SDS_INCLUDE, () => sds.header);
+const sdsIncludes = SDS_FAMILIES.map((code) => `#include "${code}_generated.h"`);
+const missing = sdsIncludes.filter((line) => !source.includes(line));
+if (missing.length) throw new Error(`src/__MODULE_NAME_SNAKE__.cpp no longer has ${missing.join(", ")}.`);
+const sds = await generateSdsCppHeaders(SDS_FAMILIES, { standardsRoot });
+// The header replaces the first include; the others are already in it.
+const sourceCode = sdsIncludes.reduce(
+  (text, line, index) => text.replace(line, () => (index === 0 ? sds.header : "")),
+  source,
+);
 
 const dist = path.join(root, "dist");
 const outputPath = path.join(dist, "isomorphic", "module.wasm");
@@ -58,13 +78,16 @@ const compilation = await compileModuleFromSource({
   threadModel: manifest.threadModel,
 });
 if (!compilation.report?.ok) {
-  throw new Error(`__MODULE_NAME__ failed SDK validation:\n${JSON.stringify(compilation.report?.issues ?? [], null, 2)}`);
+  const issues = (compilation.report?.issues ?? []).map((issue) => `  ${issue.severity} ${issue.code}: ${issue.message}`);
+  throw new Error(`__MODULE_NAME__ failed SDK validation:\n${issues.join("\n")}`);
 }
 if (compilation.threadModel !== manifest.threadModel) {
   throw new Error(`threadModel drift: manifest ${manifest.threadModel}, compiler ${compilation.threadModel}.`);
 }
 await fs.copyFile(path.join(root, "plugin-manifest.json"), path.join(dist, "plugin-manifest.json"));
+const guestLink = await writeGuestLinkFiles(compilation, path.join(dist, "guest-link"));
 
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const built = await fs.readFile(outputPath);
 const provenance = {
   module: manifest.pluginId,
@@ -74,7 +97,8 @@ const provenance = {
   families: sds.families,
   compiler: compilation.compiler,
   threadModel: compilation.threadModel,
-  builtSha256: createHash("sha256").update(built).digest("hex"),
+  builtSha256: sha256(built),
+  guestLink: { symbolPrefix: guestLink.symbolPrefix, objectSha256: sha256(compilation.guestLink.objectBytes) },
   signed: false,
 };
 if (!unsigned) {
@@ -90,8 +114,8 @@ if (!unsigned) {
   provenance.signer = { keyId: signed.signature.keyId, publicKeyHex: signed.signature.publicKeyHex };
   provenance.canonicalModuleSha256 = signed.canonicalModuleHashHex;
 }
-await fs.writeFile(path.join(dist, "build-provenance.json"), `${JSON.stringify(provenance, null, 2)}\n`);
+await writeBuildProvenance(path.join(dist, "build-provenance.json"), provenance);
 console.log(
-  `Built ${path.relative(root, outputPath)} (${compilation.compiler}, threadModel=${compilation.threadModel}, ` +
+  `Built ${path.relative(root, outputPath)} and dist/guest-link (${compilation.compiler}, threadModel=${compilation.threadModel}, ` +
     `spacedatastandards.org ${sdsVersion}, ${provenance.signed ? `signed keyId=${provenance.signer.keyId}` : "UNSIGNED"})`,
 );

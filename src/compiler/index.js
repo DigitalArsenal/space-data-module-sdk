@@ -26,6 +26,7 @@ export {
 
 export { resolveWasiThreadsToolchain } from "./wasiThreadsToolchain.js";
 export { writeGuestLinkFiles } from "./guestLinkFiles.js";
+export { writeBuildProvenance } from "./buildProvenance.js";
 
 export {
   pruneCompileCache,

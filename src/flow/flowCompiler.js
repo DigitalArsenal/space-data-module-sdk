@@ -837,6 +837,13 @@ function mergeCompatiblePortDefinition(existingPort, nextPort) {
   return existingPort;
 }
 
+// Each egress port becomes an output port of the compiled flow, and a module output port carries exactly one
+// record type (one acceptedTypeSet: one canonical type and its optional aligned peer; pluginCompliance
+// invalid-accepted-type-set-count). Producers of different types cannot share one.
+const EGRESS_ONE_TYPE =
+  "A flow output port carries one record type: give each type its own egress port " +
+  "(for example egress.notice for FlowNotice frames and egress.result for IngestResult frames).";
+
 function isHostModelNode(node) {
   const kind = String(node?.kind ?? "").toLowerCase();
   return node?.dispatchModel === "host" || kind === "sink" || kind === "source";
@@ -1992,7 +1999,7 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
         "egress-port-conflict",
         `Egress edges ${prior.edge.fromNodeId}.${prior.edge.fromPortId} -> ${prior.edge.toNodeId}.${prior.edge.toPortId} ` +
           `and ${edge.fromNodeId}.${edge.fromPortId} -> ${edge.toNodeId}.${edge.toPortId} share flow output portId ` +
-          `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}).`,
+          `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}). ${EGRESS_ONE_TYPE}`,
         location,
       );
     }
@@ -2472,7 +2479,7 @@ export function buildFlowModuleManifest({ flow, check, dependencies }) {
         throw new Error(
           `Egress edges ${prior.edge.fromNodeId}.${prior.edge.fromPortId} -> ${prior.edge.toNodeId}.${prior.edge.toPortId} ` +
             `and ${edge.fromNodeId}.${edge.fromPortId} -> ${edge.toNodeId}.${edge.toPortId} share output portId ` +
-            `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}).`,
+            `"${edge.toPortId}" with conflicting port contracts (${conflict.reason}). ${EGRESS_ONE_TYPE}`,
         );
       }
       continue;

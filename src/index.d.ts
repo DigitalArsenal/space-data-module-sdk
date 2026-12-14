@@ -1664,6 +1664,16 @@ export function writeGuestLinkFiles(
   metadata?: Record<string, unknown>,
 ): Promise<Record<string, unknown>>;
 
+/**
+ * Write a module's dist/build-provenance.json (the SDK, SDS pin and families,
+ * compiler lane, thread model, digests, signer) in the SDK's canonical encoding
+ * (keys sorted, one trailing newline). Returns the bytes written.
+ */
+export function writeBuildProvenance(
+  file: string,
+  provenance: Record<string, unknown>,
+): Promise<Uint8Array>;
+
 export interface CompileCacheReport {
   enabled: boolean;
   dir: string | null;
@@ -1732,6 +1742,12 @@ export function getFlatbuffersCppRuntimeHeaders(): Promise<
 
 export function getInvokeCppSchemaHeaders(): Promise<Record<string, string>>;
 
+/**
+ * The C++ object-API header (C++17: scoped enums) for the SDS families a
+ * module uses and every family they include, each generated once, in
+ * dependency order, inside one anonymous namespace; byte-identical to the
+ * modules repository's generateSdsHeaders. `families` is in dependency order.
+ */
 export function generateSdsCppHeaders(
   codes: string[],
   options?: { standardsRoot?: string },

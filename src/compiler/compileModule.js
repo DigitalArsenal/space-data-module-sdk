@@ -693,11 +693,16 @@ function createGuestLinkBundleEntries(guestLink) {
 // ports carry (HttpRequest_generated.h, IngestRequest_generated.h, FlowNotice_generated.h, ...).
 const RUNTIME_CPP_DIR = new URL("../generated/runtime/cpp/", import.meta.url);
 const HOSTCALL_HPP = new URL("../host/cpp/typedHostcall.hpp", import.meta.url);
+// The one SHA-256 a module includes (`#include "space_data_module_sha256.hpp"`).
+const SHA256_HPP = new URL("../host/cpp/space_data_module_sha256.hpp", import.meta.url);
 let hostcallCppHeaders = null;
 async function getHostcallCppHeaders() {
   hostcallCppHeaders ??= (async () => {
     const names = (await readdir(RUNTIME_CPP_DIR)).filter((name) => name.endsWith(".h")).sort();
-    const headers = { "typedHostcall.hpp": await readFile(HOSTCALL_HPP, "utf8") };
+    const headers = {
+      "typedHostcall.hpp": await readFile(HOSTCALL_HPP, "utf8"),
+      "space_data_module_sha256.hpp": await readFile(SHA256_HPP, "utf8"),
+    };
     for (const name of names) headers[name] = await readFile(new URL(name, RUNTIME_CPP_DIR), "utf8");
     return headers;
   })();

@@ -21,7 +21,7 @@
     {
       "methodId": "plan_requests",
       "displayName": "Plan source request",
-      "description": "On a timer tick, emits one GET HttpRequest (accept: text/plain) for the source URL: the GFZ nowcast table, or config source_url (https only).",
+      "description": "On a timer tick, emits one GET HttpRequest (accept: text/plain) for the source URL: the GFZ nowcast table, or config source_url (https only), with config timeout_ms (default 30000).",
       "inputPorts": [
         {
           "portId": "tick",
@@ -40,7 +40,7 @@
         },
         {
           "portId": "config",
-          "description": "Optional ModuleConfig: source_url (String, https). Unknown keys are refused.",
+          "description": "Optional ModuleConfig: source_url (String, https), timeout_ms (whole Number, 1000 to 120000). Unknown, repeated, mistyped or out-of-range keys are refused.",
           "acceptedTypeSets": [
             {
               "setId": "sdn-runtime-module-config",
@@ -96,7 +96,7 @@
         },
         {
           "portId": "config",
-          "description": "Optional ModuleConfig: include_partial_days (Bool, default false). Unknown keys are refused.",
+          "description": "Optional ModuleConfig: include_partial_days (Bool, default false). Unknown, repeated or mistyped keys are refused.",
           "acceptedTypeSets": [
             {
               "setId": "sdn-runtime-module-config",

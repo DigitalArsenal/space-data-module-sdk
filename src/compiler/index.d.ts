@@ -18,6 +18,7 @@ export {
   pruneCompileCache,
   resolveCompileCacheRoot,
   writeGuestLinkFiles,
+  writeBuildProvenance,
   protectModuleArtifact,
   generateSdsCppHeaders,
   getFlatbuffersCppRuntimeHeaders,

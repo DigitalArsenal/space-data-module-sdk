@@ -1,0 +1,33 @@
+{
+  "programId": "__FLOW_PROGRAM_ID__",
+  "name": "__MODULE_NAME__ ingest ($SPW)",
+  "version": "0.1.0",
+  "engineLinkage": "bridge",
+  "description": "TODO: describe the source and its cadence. A timer drives __MODULE_NAME__'s plan_requests -> hostcap/http-request -> parse_records -> hostcap/storage-ingest. Each record type reaches its own port: $SPW records and their IngestRequest go to ingest_spw (spw_records, meta), the parser's FlowNotice to egress.notice and the IngestResult to egress.result (a flow output port carries one record type). In space-data-network-modules this file lives in the repository's flows/ directory.",
+  "nodes": [
+    { "nodeId": "plan", "pluginId": "__PLUGIN_ID__", "methodId": "plan_requests", "kind": "transform", "drainPolicy": "single-shot" },
+    { "nodeId": "fetch", "pluginId": "com.digitalarsenal.hostcap.http-request", "methodId": "request", "kind": "transform", "capabilities": ["http"], "drainPolicy": "single-shot" },
+    { "nodeId": "parse", "pluginId": "__PLUGIN_ID__", "methodId": "parse_records", "kind": "transform", "drainPolicy": "single-shot" },
+    { "nodeId": "ingest_spw", "pluginId": "com.digitalarsenal.hostcap.storage-ingest", "methodId": "ingest", "kind": "transform", "capabilities": ["storage_ingest"], "drainPolicy": "single-shot" },
+    { "nodeId": "egress", "pluginId": "sdn.flow.egress", "methodId": "emit", "kind": "sink", "drainPolicy": "single-shot" }
+  ],
+  "edges": [
+    { "edgeId": "plan-fetch", "fromNodeId": "plan", "fromPortId": "request", "toNodeId": "fetch", "toPortId": "request", "backpressurePolicy": "queue", "queueDepth": 1 },
+    { "edgeId": "fetch-parse", "fromNodeId": "fetch", "fromPortId": "response", "toNodeId": "parse", "toPortId": "response", "backpressurePolicy": "queue", "queueDepth": 1 },
+    { "edgeId": "parse-ingest_spw-rec", "fromNodeId": "parse", "fromPortId": "records", "toNodeId": "ingest_spw", "toPortId": "spw_records", "backpressurePolicy": "queue", "queueDepth": 1 },
+    { "edgeId": "parse-ingest_spw-meta", "fromNodeId": "parse", "fromPortId": "meta", "toNodeId": "ingest_spw", "toPortId": "meta", "backpressurePolicy": "queue", "queueDepth": 1 },
+    { "edgeId": "parse-egress", "fromNodeId": "parse", "fromPortId": "report", "toNodeId": "egress", "toPortId": "notice", "backpressurePolicy": "queue", "queueDepth": 1 },
+    { "edgeId": "ingest_spw-egress", "fromNodeId": "ingest_spw", "fromPortId": "result", "toNodeId": "egress", "toPortId": "result", "backpressurePolicy": "queue", "queueDepth": 1 }
+  ],
+  "triggers": [
+    { "triggerId": "__MODULE_NAME_SNAKE__", "kind": "timer", "source": "host-cron", "defaultIntervalMs": 10800000, "description": "TODO: the source's own update cadence. Every 3 hours here: GFZ updates the nowcast table with each 3-hour Kp interval." }
+  ],
+  "triggerBindings": [
+    { "triggerId": "__MODULE_NAME_SNAKE__", "targetNodeId": "plan", "targetPortId": "tick", "backpressurePolicy": "queue", "queueDepth": 1 }
+  ],
+  "requiredPlugins": [
+    "__PLUGIN_ID__",
+    "com.digitalarsenal.hostcap.http-request",
+    "com.digitalarsenal.hostcap.storage-ingest"
+  ]
+}

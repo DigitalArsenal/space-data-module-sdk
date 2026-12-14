@@ -132,7 +132,7 @@ export function resolveScaffoldTemplateDir(family) {
  * @param {string} options.name - kebab-case module name, e.g. "my-propagator".
  * @param {string} [options.outDir] - defaults to `./<name>` under cwd.
  * @param {string} [options.pluginId] - defaults to
- *   `com.orbpro.<name-with-dots>`.
+ *   `com.digitalarsenal.<family>.<name>` (the modules repository's convention).
  * @param {boolean} [options.force] - allow scaffolding into a non-empty
  *   `outDir`.
  * @returns {Promise<{ok: true, family: string, name: string, pluginId: string, outDir: string, files: string[]}>}
@@ -145,7 +145,8 @@ export async function scaffoldModule({
   force = false,
 } = {}) {
   const templateDir = resolveScaffoldTemplateDir(family);
-  const tokens = buildTokenMap({ name, pluginId });
+  const templateFamily = path.basename(templateDir).slice(0, -TEMPLATE_DIR_SUFFIX.length);
+  const tokens = buildTokenMap({ family: templateFamily, name, pluginId });
   const resolvedOutDir = path.resolve(outDir ?? path.join(process.cwd(), name));
 
   await ensureWritableOutputDir(resolvedOutDir, force === true);
@@ -153,7 +154,7 @@ export async function scaffoldModule({
 
   return {
     ok: true,
-    family: path.basename(templateDir).slice(0, -TEMPLATE_DIR_SUFFIX.length),
+    family: templateFamily,
     name,
     pluginId: tokens.PLUGIN_ID,
     outDir: resolvedOutDir,
@@ -161,4 +162,4 @@ export async function scaffoldModule({
   };
 }
 
-export { defaultPluginId } from "./tokens.js";
+export { defaultPackageName, defaultPluginId } from "./tokens.js";

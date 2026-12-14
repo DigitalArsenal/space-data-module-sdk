@@ -1,0 +1,5 @@
+{
+  "//": "Exact versions a scaffolded module pins besides this SDK (src/scaffold/tokens.js). Each is the npm latest release when this SDK is released; scripts/e2e/data-source-template.mjs refuses a range or a stale pin. The SDK pins itself (__SDK_VERSION__) and brings esbuild for the parity harness's browser lane as its own dependency.",
+  "spacedatastandards.org": "1.338.0",
+  "flatbuffers": "25.9.23"
+}
