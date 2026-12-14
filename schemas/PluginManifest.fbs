@@ -63,7 +63,13 @@ enum PluginFamily : ubyte {
   /// Astrodynamics simulation / dynamics modelling.
   /// Projects onto SDS `pluginCategory.Basilisk` (a legacy vocabulary key
   /// retained there for wire compatibility).
-  BASILISK = 18
+  BASILISK = 18,
+  /// Pass-through proxy of an external source plus its metadata store: the
+  /// module describes and probes the source ($DSR) and turns each $QRP request
+  /// into upstream HTTP and the reply into SDS records, which are streamed back
+  /// and never stored (docs/data-proxy.md). SDS has NO dedicated member yet:
+  /// it projects onto `pluginCategory.DataSource` until Themis mints one.
+  DATA_PROXY = 19
 }
 
 /// Host capability requested by a plugin.

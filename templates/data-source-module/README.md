@@ -102,7 +102,7 @@ WasmEdge container.
 
 The scaffold named the module `__MODULE_NAME__` (lane `SOURCE_NAME`), its source file
 `__MODULE_NAME_SNAKE__.cpp`, its plugin `__PLUGIN_ID__` (`--plugin-id` overrides it) and its
-flow `__FLOW_PROGRAM_ID__`.
+flow `__FLOW_ID_PREFIX__-ingest`.
 
 ## Example data
 

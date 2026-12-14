@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.18.0
+
+### The data_proxy family: a metadata store and a pass-through proxy (stack #2364)
+
+Owner ruling 2026-12-14 (stack #2360): an external source gets "a metadata store and a proxy, where
+information about the data source is available (last updated, number of records, etc) but requests are pass
+through", as a standard module type. `docs/data-proxy.md` holds the contract, the request grammar and when a
+source is a proxy (the default for an external third-party source) or a `data_source` ingest.
+
+- **`PluginFamily.DATA_PROXY = 19`**, appended (`schemas/PluginManifest.fbs`; ordinals 0 to 18 unchanged);
+  manifests spell it `data_proxy`. SDS has no `pluginCategory` for it, so the signed `$PLG` projects it onto
+  `DataSource` (stack #2386, like `ORBIT_DETERMINATION` onto `Analysis`).
+- **The family contract** (`src/compliance/dataProxyFamily.js`): `describe` -> `$DSR`; `probe_requests`
+  TimerTick -> HttpRequest; `fold_probe` HttpResponse + `$DSR` -> `$DSR`; `plan_request` `$HTQ` or `$QRP` ->
+  HttpRequest (`CONTEXT` = the `$QRP`) or a `$QRP` Error; `translate` HttpResponse -> `$QRP` decision + page
+  (`$QRP` header and size-prefixed SDS records). `validatePluginManifest` refuses a data_proxy missing a
+  method or port, with a port of another type, any `IngestRequest`/`IngestResult` port, or a capability
+  outside `http`, `timers`, `clock`, `storage_write`. `flow check` and `flow compile` refuse a flow that runs
+  a data_proxy beside a `storage_ingest` node, an `IngestRequest` edge, or a `storage_write` node fed anything
+  but `$DSR`.
+- **The request grammar, decoded in WASM**: `space_data_module_proxy.hpp` (`sdm::proxy::queryFromHttp`,
+  `queryFromUrl`, `queryFromBody`, `errorFrame`, `httpDateMs`) turns the flow HTTP mount's `$HTQ` for
+  `GET|HEAD|POST /api/v1/source/<id>/records` into the `$QRP` it means, or a refusal with its HTTP status. It
+  is staged in every compile, with the `$HTQ`/`$HTR` headers (`HttpRequestAbi_generated.h`,
+  `HttpResponseAbi_generated.h`). Its canonical encoder is `encodeProxyQuery` in the new
+  `space-data-module-sdk/proxy` export.
+- **`space-data-module init --family data-proxy`**: `templates/data-proxy-module/`, derived from the
+  data-source template: the GFZ Kp/ap/Ap/F10.7 nowcast served as `$SPW`, its proxy flow (mounted at
+  `/api/v1/source/<name>/records` through `foundation/http-respond`) and its probe-timer flow, and an E2E
+  that runs describe, probe and plan, then fold and translate against their own outputs, browser == WasmEdge
+  at threads 1 and 4. `scripts/e2e/data-proxy-template.mjs` is the family's E2E.
+- **Scaffold token `__FLOW_ID_PREFIX__`** (`<org>.flows.<name>`) replaces `__FLOW_PROGRAM_ID__`; a template
+  names each flow `__FLOW_ID_PREFIX__-<role>` (`-ingest`, `-proxy`, `-probe`).
+- `templates/pins.json`: `spacedatastandards.org` 1.339.0 (the `$DSR` release). This SDK's own
+  `spacedatastandards.org` pin is unchanged.
+
 ## 0.17.0
 
 ### The data-source template, after its first real use (stack #2366)

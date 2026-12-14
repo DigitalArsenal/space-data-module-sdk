@@ -99,8 +99,10 @@ Two vocabularies exist and they are not the same list.
   internal manifest classification (`SENSOR`, `PROPAGATOR`, `RENDERER`,
   `ANALYSIS`, `DATA_SOURCE`, `COMMS`, `SHADER`, `SDF`, `INFRASTRUCTURE`, `FLOW`,
   `BRIDGE`, `MANEUVER`, `ORBIT_DETERMINATION`, `FOUNDATION`, `PARSER`,
-  `VALIDATOR`, `EXPORTER`, `PUBLISHER`, `BASILISK`). It is what a manifest
-  declares today.
+  `VALIDATOR`, `EXPORTER`, `PUBLISHER`, `BASILISK`, `DATA_PROXY`). It is what a
+  manifest declares today. The data-source family has two members: `DATA_SOURCE`
+  (an ingest, records stored on the node) and `DATA_PROXY` (records passed
+  through, only the source's `$DSR` kept; [Data proxy sources](data-proxy.html)).
 
 They overlap but do not correspond one-to-one, and a family in the taxonomy may
 project onto a broader `PluginFamily` member until a dedicated one is minted.

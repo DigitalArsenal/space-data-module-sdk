@@ -12,7 +12,7 @@ export const SCAFFOLD_TOKEN_NAMES = Object.freeze([
   "MODULE_FAMILY",
   "PLUGIN_ID",
   "PACKAGE_NAME",
-  "FLOW_PROGRAM_ID",
+  "FLOW_ID_PREFIX",
   "MODULE_NAME_SNAKE",
   "MODULE_NAME_CAMEL",
   // Exact pins. The SDK pins itself (its own package.json version); the rest
@@ -99,13 +99,15 @@ export function defaultPackageName(name, family) {
 }
 
 /**
- * The scaffold's flow program id: the plugin id's first two reverse-DNS
- * segments, then `flows.<name>-ingest` (`com.digitalarsenal.flows.dsn-now-ingest`
- * in the modules repository).
+ * The prefix of the scaffold's flow program ids: the plugin id's first two
+ * reverse-DNS segments, then `flows.<name>`. A template names each flow
+ * `__FLOW_ID_PREFIX__-<role>`: `com.digitalarsenal.flows.dsn-now-ingest` for a
+ * data-source, `-proxy` and `-probe` for a data-proxy, as the modules
+ * repository names them.
  */
-export function defaultFlowProgramId(name, pluginId) {
+export function defaultFlowIdPrefix(name, pluginId) {
   const org = String(pluginId).split(".").slice(0, 2).join(".");
-  return `${org}.flows.${name}-ingest`;
+  return `${org}.flows.${name}`;
 }
 
 function exactPin(dependency) {
@@ -130,7 +132,7 @@ export function buildTokenMap({ family, name, pluginId }) {
     MODULE_FAMILY: toFamilyKebab(family),
     PLUGIN_ID: resolvedPluginId,
     PACKAGE_NAME: defaultPackageName(name, family),
-    FLOW_PROGRAM_ID: defaultFlowProgramId(name, resolvedPluginId),
+    FLOW_ID_PREFIX: defaultFlowIdPrefix(name, resolvedPluginId),
     MODULE_NAME_SNAKE: toSnakeCase(name),
     MODULE_NAME_CAMEL: toCamelCase(name),
     SDK_VERSION: sdkPackage.version,

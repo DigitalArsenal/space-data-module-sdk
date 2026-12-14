@@ -75,7 +75,7 @@ async function assertNoLeftoverTokens(root) {
 }
 
 test("ratified data-source, propagator and estimation families ship init templates", () => {
-  assert.deepEqual(listScaffoldFamilies(), ["data-source", "estimation", "propagator"]);
+  assert.deepEqual(listScaffoldFamilies(), ["data-proxy", "data-source", "estimation", "propagator"]);
 });
 
 test("init --family propagator --name <name> scaffolds a complete, token-clean tree", async () => {
@@ -203,7 +203,7 @@ test("a real plugin family with no init template fails loudly and lists what DOE
     (error) => {
       assert.ok(error instanceof ScaffoldFamilyTemplateError);
       assert.equal(error.value, "sensor");
-      assert.deepEqual(error.availableFamilies, ["data-source", "estimation", "propagator"]);
+      assert.deepEqual(error.availableFamilies, ["data-proxy", "data-source", "estimation", "propagator"]);
       assert.match(error.message, /sensor/);
       assert.match(error.message, /propagator/);
       return true;
@@ -296,7 +296,7 @@ test("CLI: help lists the init verb", async () => {
 test("CLI: init --help (and -h) prints the init page and exits 0", async () => {
   for (const flag of ["--help", "-h"]) {
     const { stdout } = await execFileAsync(process.execPath, [cliPath, "init", flag]);
-    assert.match(stdout, /--family\s+one of: data-source, estimation, propagator/);
+    assert.match(stdout, /--family\s+one of: data-proxy, data-source, estimation, propagator/);
     assert.match(stdout, /default com\.digitalarsenal\.<family>\.<name>/);
   }
 });

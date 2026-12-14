@@ -1,5 +1,5 @@
 {
-  "programId": "__FLOW_PROGRAM_ID__",
+  "programId": "__FLOW_ID_PREFIX__-ingest",
   "name": "__MODULE_NAME__ ingest ($SPW)",
   "version": "0.1.0",
   "engineLinkage": "bridge",
