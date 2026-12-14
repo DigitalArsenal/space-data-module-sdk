@@ -17,9 +17,7 @@ import {
 } from "spacedatastandards.org/lib/js/ENC/main.js";
 import { MBL } from "spacedatastandards.org/lib/js/MBL/main.js";
 import { PNM, PNMT } from "spacedatastandards.org/lib/js/PNM/main.js";
-import { REC, RECT } from "spacedatastandards.org/lib/js/REC/REC.js";
-import { Record, RecordT } from "spacedatastandards.org/lib/js/REC/Record.js";
-import { RecordType } from "spacedatastandards.org/lib/js/REC/RecordType.js";
+import { REC, RECT, Record, RecordT, RecordType } from "./recEnvelope.js";
 import {
   decodeModuleBundleTable,
   encodeModuleBundle,
