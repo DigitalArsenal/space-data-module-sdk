@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+The SDK and the data-source template now use spacedatastandards.org 1.340.0.
+One orbit record can cite several retrievals from the same source. The binary
+release check verifies every receipt and catalog reference after FlatSQL
+ingestion and reopen for both OMM and OCM, including the catalog links to
+each size-prefixed SGP4, SGP4-XP and AP record (stack #2373).
+
 ## 0.17.0
 
 ### The data-source template, after its first real use (stack #2366)

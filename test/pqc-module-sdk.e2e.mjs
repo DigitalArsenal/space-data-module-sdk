@@ -625,8 +625,8 @@ try {
   const installedSds = JSON.parse(await readFile(path.join(root, "node_modules/spacedatastandards.org/package.json"), "utf8")).version;
   assert.equal(pkg.dependencies["hd-wallet-wasm"], "2.4.0", "package.json pins hd-wallet-wasm 2.4.0");
   assert.equal(installedWallet, "2.4.0", "hd-wallet-wasm 2.4.0 is installed");
-  assert.equal(pkg.dependencies["spacedatastandards.org"], "1.320.0", "package.json pins spacedatastandards.org 1.320.0");
-  assert.equal(installedSds, "1.320.0", "spacedatastandards.org 1.320.0 is installed");
+  assert.equal(pkg.dependencies["spacedatastandards.org"], "1.340.0", "package.json pins spacedatastandards.org 1.340.0");
+  assert.equal(installedSds, "1.340.0", "spacedatastandards.org 1.340.0 is installed");
   console.log(`deps: hd-wallet-wasm ${installedWallet}, spacedatastandards.org ${installedSds}, sdk ${pkg.version}`);
 
   // Go 1.26 helper.
