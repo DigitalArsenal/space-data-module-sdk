@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.1
+
+### The data-source template installs what its E2E runs (stack #2295)
+
+- A module scaffolded from 0.16.0 and installed from npm failed its own E2E: the parity harness's
+  browser lane imports `esbuild`, which this SDK keeps as a devDependency, and the scaffolded
+  `package.json` did not declare it. The template now pins it with a new scaffold token,
+  `__ESBUILD_VERSION__` (this SDK's own `devDependencies.esbuild`).
+- `scripts/e2e/data-source-template.mjs` installs this checkout as npm publishes it (`npm pack`)
+  plus only the scaffold's declared pins, instead of linking this checkout, so a dependency the
+  scaffold leaves out fails the E2E.
+
 ## 0.16.0
 
 ### `space-data-module init --family data-source` (stack #2295)
