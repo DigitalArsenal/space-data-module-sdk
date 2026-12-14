@@ -2,8 +2,7 @@ import * as flatbuffers from "flatbuffers";
 
 import { createRecipientKeypairHex, protectModuleArtifact } from "../compiler/compileModule.js";
 import { extractPublicationRecordCollection } from "../transport/records.js";
-import { REC } from "spacedatastandards.org/lib/js/REC/REC.js";
-import { Record } from "spacedatastandards.org/lib/js/REC/Record.js";
+import { REC, Record } from "../transport/recEnvelope.js";
 import { PNM } from "spacedatastandards.org/lib/js/PNM/main.js";
 import { ENC } from "spacedatastandards.org/lib/js/ENC/main.js";
 
