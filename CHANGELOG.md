@@ -33,7 +33,7 @@ source is a proxy (the default for an external third-party source) or a `data_so
   at threads 1 and 4. `scripts/e2e/data-proxy-template.mjs` is the family's E2E.
 - **Scaffold token `__FLOW_ID_PREFIX__`** (`<org>.flows.<name>`) replaces `__FLOW_PROGRAM_ID__`; a template
   names each flow `__FLOW_ID_PREFIX__-<role>` (`-ingest`, `-proxy`, `-probe`).
-- `templates/pins.json`: `spacedatastandards.org` 1.339.0 (the `$DSR` release). This SDK's own
+- `templates/pins.json`: `spacedatastandards.org` 1.340.0 (`$DSR` arrived in 1.339.0). This SDK's own
   `spacedatastandards.org` pin is unchanged.
 
 ## 0.17.0
