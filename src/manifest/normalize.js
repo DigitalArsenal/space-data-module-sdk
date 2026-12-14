@@ -45,6 +45,7 @@ export const pluginFamilyByName = Object.freeze({
   exporter: PluginFamily.EXPORTER,
   publisher: PluginFamily.PUBLISHER,
   basilisk: PluginFamily.BASILISK,
+  data_proxy: PluginFamily.DATA_PROXY,
 });
 
 /** Every accepted family string, sorted — the vocabulary a refusal names. */
@@ -61,10 +62,12 @@ export const PluginFamilyNames = Object.freeze(
  * so this mapping is BY NAME and must stay explicit. Never convert one enum to
  * the other numerically.
  *
- * Two entries have no 1:1 SDS member and are recorded honestly rather than
- * hidden. Both are filed in graph/tasks/sds-plugin-category-projection-gaps.md:
+ * Three entries have no 1:1 SDS member and are recorded honestly rather than
+ * hidden. The first two are filed in graph/tasks/sds-plugin-category-projection-gaps.md,
+ * the third as DigitalArsenal/spacedatanetwork-stack#2386:
  *   - ORBIT_DETERMINATION → Analysis (SDS has no OD category yet)
  *   - SDF, BRIDGE         → Analysis / Infrastructure (SDK-local concepts)
+ *   - DATA_PROXY          → DataSource (SDS has no pass-through proxy category yet)
  */
 export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.SENSOR]: "Sensor",
@@ -86,6 +89,7 @@ export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.EXPORTER]: "Exporter",
   [PluginFamily.PUBLISHER]: "Publisher",
   [PluginFamily.BASILISK]: "Basilisk",
+  [PluginFamily.DATA_PROXY]: "DataSource",
 });
 
 const PluginFamilyValues = Object.freeze(

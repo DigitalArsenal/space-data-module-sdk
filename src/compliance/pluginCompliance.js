@@ -31,6 +31,7 @@ import {
   pluginFamilyByName,
 } from "../manifest/normalize.js";
 import { isLegacyWildcardPort } from "./legacyWildcardPorts.js";
+import { isDataProxyManifest, validateDataProxyManifest } from "./dataProxyFamily.js";
 import { SDS_MANIFEST_SECTION_NAME } from "../bundle/constants.js";
 import { readBoundManifestBytes } from "../bundle/codeManifest.js";
 import {
@@ -2013,6 +2014,9 @@ export function validatePluginManifest(manifest, options = {}) {
     sourceName,
   );
   validateFlowGraph(manifest, issues, sourceName);
+  if (isDataProxyManifest(manifest)) {
+    validateDataProxyManifest(manifest, issues, sourceName);
+  }
 
   if (manifest.schemasUsed !== undefined && !Array.isArray(manifest.schemasUsed)) {
     pushIssue(

@@ -695,15 +695,22 @@ const RUNTIME_CPP_DIR = new URL("../generated/runtime/cpp/", import.meta.url);
 const HOSTCALL_HPP = new URL("../host/cpp/typedHostcall.hpp", import.meta.url);
 // The one SHA-256 a module includes (`#include "space_data_module_sha256.hpp"`).
 const SHA256_HPP = new URL("../host/cpp/space_data_module_sha256.hpp", import.meta.url);
+// The data_proxy request grammar ($HTQ -> $QRP, `#include "space_data_module_proxy.hpp"` after the SDS header),
+// and the flow HTTP mount's envelopes it reads (HttpRequestAbi_generated.h: $HTQ; HttpResponseAbi_generated.h: $HTR).
+const PROXY_HPP = new URL("../host/cpp/space_data_module_proxy.hpp", import.meta.url);
+const HTTP_ABI_CPP_DIR = new URL("../generated/http/cpp/", import.meta.url);
 let hostcallCppHeaders = null;
 async function getHostcallCppHeaders() {
   hostcallCppHeaders ??= (async () => {
     const names = (await readdir(RUNTIME_CPP_DIR)).filter((name) => name.endsWith(".h")).sort();
+    const httpAbiNames = (await readdir(HTTP_ABI_CPP_DIR)).filter((name) => name.endsWith(".h")).sort();
     const headers = {
       "typedHostcall.hpp": await readFile(HOSTCALL_HPP, "utf8"),
       "space_data_module_sha256.hpp": await readFile(SHA256_HPP, "utf8"),
+      "space_data_module_proxy.hpp": await readFile(PROXY_HPP, "utf8"),
     };
     for (const name of names) headers[name] = await readFile(new URL(name, RUNTIME_CPP_DIR), "utf8");
+    for (const name of httpAbiNames) headers[name] = await readFile(new URL(name, HTTP_ABI_CPP_DIR), "utf8");
     return headers;
   })();
   return hostcallCppHeaders;
