@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.16.0
+
+### `space-data-module init --family data-source` (stack #2295)
+
+- **New init template `templates/data-source-module/`** for the most common module family. It
+  encodes the shape the data-source modules use: `plan_requests` (TimerTick + optional
+  ModuleConfig) emits one `HttpRequest` for `hostcap/http-request`; `parse_records` parses the
+  source's own wire format from `HttpResponse.BODY` inside WASM (status and declared media type
+  checked; the example is the GFZ Kp/ap/Ap/F10.7 table, `text/plain`) into size-prefixed SDS
+  `$SPW` records with `$PVN` provenance, one `IngestRequest` for `hostcap/storage-ingest` and one
+  `FlowNotice`. Typed `ModuleConfig` (unknown keys refused), no JSON at any port, no host calls,
+  `wasi-sequential` on the clang `wasm32-wasip1-threads` lane, ML-DSA-65 signing from
+  `SDM_MODULE_SIGNING_KEYPAIR_PATH` (or an explicit `--unsigned`). The template carries its own
+  E2E: `validateArtifactWithStandards`, signature, browser == WasmEdge byte parity at thread
+  counts 1 and 4 through the parity harness, outputs against published GFZ rows.
+  `scripts/e2e/data-source-template.mjs` runs init, build and that E2E.
+- **`--family` takes the CLI's kebab-case spelling.** `data-source` is read as the manifest's
+  `data_source` for the vocabulary check; templates are found by their kebab-case directory
+  name. An unknown family still throws `UnknownPluginFamilyError` naming the value typed.
+- **Scaffold tokens `__SDK_VERSION__`, `__SDS_VERSION__`, `__FLATBUFFERS_VERSION__`** come from
+  this SDK's own `package.json`, so a scaffolded `package.json` pins the SDK that wrote it and
+  that SDK's `spacedatastandards.org` and `flatbuffers`.
+- **`generateSdsCppHeaders(codes, { standardsRoot })`** (`space-data-module-sdk/compiler`): one
+  C++ object-API header for the SDS families a module uses and every family they include,
+  generated from the module's own `spacedatastandards.org` pin and wrapped in an anonymous
+  namespace, ready to inline into the single translation unit `compileModuleFromSource` takes.
+
+### Also released here (merged since 0.15.1)
+
+- Zero-union REC wire envelope codec for bundle tree-shaking (stack #2287, PR #39).
+- Native WasmEdge compiled-flow runtime host, `space-data-module-sdk/flow/wasmedge` (PR #38).
+- Flow/APP: trigger fan-out and collision validation, egress port dedupe, APP
+  `runtimeClass`/categories round trip (stack #2215, PR #37).
+- `bindings/fsw`: zero-heap static-memory flight-software target (PR #36).
+- `bindings/`: native C++17 C ABI, C#/.NET, Java FFM, MATLAB MEX, Python wheels (stack #760, PR #35).
+
 ## 0.15.1
 
 ### Fixes from the spaceaware.io post-quantum shadow rehearsal (stack #1652)

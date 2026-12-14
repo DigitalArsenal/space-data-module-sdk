@@ -19,6 +19,7 @@ export {
   resolveCompileCacheRoot,
   writeGuestLinkFiles,
   protectModuleArtifact,
+  generateSdsCppHeaders,
   getFlatbuffersCppRuntimeHeaders,
   getInvokeCppSchemaHeaders,
 } from "../index.js";

@@ -33,6 +33,7 @@ export {
 } from "./compileCache.js";
 
 export {
+  generateSdsCppHeaders,
   getFlatbuffersCppRuntimeHeaders,
   getInvokeCppSchemaHeaders,
 } from "./flatcSupport.js";

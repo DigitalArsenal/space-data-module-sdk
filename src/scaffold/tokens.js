@@ -5,12 +5,23 @@
  * as whole `__NAME__` runs so a token can never partially match inside a
  * longer identifier that happens to share a prefix.
  */
+import { readFileSync } from "node:fs";
+
 export const SCAFFOLD_TOKEN_NAMES = Object.freeze([
   "MODULE_NAME",
   "PLUGIN_ID",
   "MODULE_NAME_SNAKE",
   "MODULE_NAME_CAMEL",
+  // Pins read from this SDK's own package.json, so a scaffolded package.json
+  // never restates (and never goes stale against) the SDK that wrote it.
+  "SDK_VERSION",
+  "SDS_VERSION",
+  "FLATBUFFERS_VERSION",
 ]);
+
+const sdkPackage = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+);
 
 const TOKEN_PATTERN = new RegExp(
   `__(${SCAFFOLD_TOKEN_NAMES.join("|")})__`,
@@ -79,6 +90,9 @@ export function buildTokenMap({ name, pluginId }) {
     PLUGIN_ID: resolvedPluginId,
     MODULE_NAME_SNAKE: toSnakeCase(name),
     MODULE_NAME_CAMEL: toCamelCase(name),
+    SDK_VERSION: sdkPackage.version,
+    SDS_VERSION: sdkPackage.dependencies["spacedatastandards.org"],
+    FLATBUFFERS_VERSION: sdkPackage.dependencies.flatbuffers,
   };
 }
 

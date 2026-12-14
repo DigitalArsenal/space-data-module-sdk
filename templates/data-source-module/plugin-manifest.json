@@ -1,0 +1,164 @@
+{
+  "pluginId": "__PLUGIN_ID__",
+  "name": "__MODULE_NAME__ data source",
+  "version": "0.1.0",
+  "description": "TODO: describe __MODULE_NAME__'s source. Scaffolded from space-data-module-sdk's data-source-module template: plan_requests emits one HttpRequest for hostcap/http-request; parse_records parses the source's own wire format (the example: GFZ Kp/ap/Ap/F10.7, text/plain, CC BY 4.0) inside WASM into canonical SDS $SPW records plus an IngestRequest for hostcap/storage-ingest. HTTP, storage and the clock belong to the host.",
+  "pluginFamily": "data_source",
+  "capabilities": [],
+  "externalInterfaces": [],
+  "invokeSurfaces": ["direct", "command"],
+  "runtimeTargets": ["browser", "wasmedge"],
+  "threadModel": "wasi-sequential",
+  "sequentialJustification": {
+    "kind": "pure-transform",
+    "detail": "Builds one HttpRequest, then parses one bounded response into records in a single pass. No host calls, threads or network access: hostcap/http-request fetches and hostcap/storage-ingest stores."
+  },
+  "schemasUsed": [
+    { "schemaName": "SPW.fbs", "fileIdentifier": "$SPW", "rootTypeName": "SPW" },
+    { "schemaName": "PVN.fbs", "fileIdentifier": "$PVN", "rootTypeName": "PVN" }
+  ],
+  "methods": [
+    {
+      "methodId": "plan_requests",
+      "displayName": "Plan source request",
+      "description": "On a timer tick, emits one GET HttpRequest (accept: text/plain) for the source URL: the GFZ nowcast table, or config source_url (https only).",
+      "inputPorts": [
+        {
+          "portId": "tick",
+          "description": "The flow timer's TimerTick.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-timer-tick",
+              "allowedTypes": [
+                { "schemaName": "TimerTick.fbs", "fileIdentifier": "TICK", "rootTypeName": "TimerTick", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig: source_url (String, https). Unknown keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                { "schemaName": "ModuleConfig.fbs", "fileIdentifier": "MCFG", "rootTypeName": "ModuleConfig", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "request",
+          "description": "The HttpRequest hostcap/http-request performs.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-request",
+              "allowedTypes": [
+                { "schemaName": "HttpRequest.fbs", "fileIdentifier": "HREQ", "rootTypeName": "HttpRequest", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "parse_records",
+      "displayName": "Parse source into $SPW",
+      "description": "Parses the HttpResponse BODY (text/plain GFZ table; status, media type and licence line checked) into size-prefixed $SPW records with $PVN provenance, one IngestRequest and one FlowNotice. Days with a missing Kp, ap or Ap are skipped unless config include_partial_days is true.",
+      "inputPorts": [
+        {
+          "portId": "response",
+          "description": "The HttpResponse from hostcap/http-request; BODY carries the source's own wire format.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-http-response",
+              "allowedTypes": [
+                { "schemaName": "HttpResponse.fbs", "fileIdentifier": "HRSP", "rootTypeName": "HttpResponse", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig: include_partial_days (Bool, default false). Unknown keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                { "schemaName": "ModuleConfig.fbs", "fileIdentifier": "MCFG", "rootTypeName": "ModuleConfig", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "records",
+          "description": "Size-prefixed $SPW records, one per UTC day, in date order.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-spw",
+              "allowedTypes": [
+                { "schemaName": "SPW.fbs", "fileIdentifier": "$SPW", "rootTypeName": "SPW", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "meta",
+          "description": "IngestRequest for hostcap/storage-ingest: lane SPW.fbs, provider gfz, source __MODULE_NAME__, batch = SHA-256 of the source bytes.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-ingest-request",
+              "allowedTypes": [
+                { "schemaName": "IngestRequest.fbs", "fileIdentifier": "INGQ", "rootTypeName": "IngestRequest", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "report",
+          "description": "FlowNotice: record count, first and last day, partial days skipped.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-flow-notice",
+              "allowedTypes": [
+                { "schemaName": "FlowNotice.fbs", "fileIdentifier": "FNTC", "rootTypeName": "FlowNotice", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    }
+  ]
+}

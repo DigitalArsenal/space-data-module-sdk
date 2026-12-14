@@ -12,9 +12,13 @@
  *      `UnknownPluginFamilyError`, naming the offender and the whole
  *      vocabulary.
  *   2. Does that family have an init TEMPLATE (`templates/<family>-module/
- *      plugin-manifest.json`)? Most families do not — only `propagator`
- *      ships one today. If not, `ScaffoldFamilyTemplateError` names the
- *      offender and lists the families that DO have a template.
+ *      plugin-manifest.json`, the family spelled kebab-case)? If not,
+ *      `ScaffoldFamilyTemplateError` names the offender and lists the
+ *      families that DO have a template.
+ *
+ * The CLI spells a family kebab-case (`--family data-source`), the manifest
+ * snake_case (`"pluginFamily": "data_source"`); a hyphen is read as an
+ * underscore for check 1, and nothing else is rewritten.
  *
  * Both refusals name the value and the valid vocabulary; neither ever
  * degrades into "pick the closest template" or "use a blank template".
@@ -23,7 +27,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { normalizePluginFamily } from "../manifest/normalize.js";
+import {
+  normalizePluginFamily,
+  UnknownPluginFamilyError,
+} from "../manifest/normalize.js";
 import { copyTemplateTree, ensureWritableOutputDir } from "./copyTemplate.js";
 import { buildTokenMap } from "./tokens.js";
 
@@ -98,15 +105,22 @@ export function listScaffoldFamilies() {
 export function resolveScaffoldTemplateDir(family) {
   // Stage 1: is this even a real plugin family? Throws UnknownPluginFamilyError
   // (naming the value + the FULL manifest vocabulary) if not.
-  normalizePluginFamily(family);
+  const normalized = String(family ?? "").trim().toLowerCase();
+  try {
+    normalizePluginFamily(normalized.replace(/-/g, "_"));
+  } catch (error) {
+    // Name the value the author typed, not the snake_case reading of it.
+    if (error instanceof UnknownPluginFamilyError) throw new UnknownPluginFamilyError(family);
+    throw error;
+  }
 
-  const normalized = String(family).trim().toLowerCase();
+  const templateName = normalized.replace(/_/g, "-");
   const available = listScaffoldFamilies();
-  if (!available.includes(normalized)) {
+  if (!available.includes(templateName)) {
     // Stage 2: real family, but no init template ships for it (yet).
     throw new ScaffoldFamilyTemplateError(family, available);
   }
-  return path.join(templatesRoot, `${normalized}${TEMPLATE_DIR_SUFFIX}`);
+  return path.join(templatesRoot, `${templateName}${TEMPLATE_DIR_SUFFIX}`);
 }
 
 /**
@@ -139,7 +153,7 @@ export async function scaffoldModule({
 
   return {
     ok: true,
-    family: String(family).trim().toLowerCase(),
+    family: path.basename(templateDir).slice(0, -TEMPLATE_DIR_SUFFIX.length),
     name,
     pluginId: tokens.PLUGIN_ID,
     outDir: resolvedOutDir,
