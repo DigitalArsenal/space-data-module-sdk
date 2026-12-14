@@ -6,14 +6,15 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { FlatcRunner } from 'flatc-wasm/runner';
+import { catalogFixtures } from './e2e/catalog-pvn.mjs';
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'sdk-flatsql-e2e-'));
 const candidate = process.env.FLATSQL_CANDIDATE;
 const engineEntry = candidate ? path.join(candidate, 'wasm/index.js') : new URL(import.meta.resolve('flatsql')).pathname;
 let rows;
 try {
-  await build({ stdin: { contents: 'export * from "./src/runtime-host/index.js";', resolveDir: process.env.SDK_PACKAGE_ROOT ?? process.cwd() }, bundle:true, format:'esm', platform:'node', outfile:path.join(temp,'sdk.mjs'),
+  await build({ stdin: { contents: 'export * from "./src/runtime-host/index.js"; export { createCidV1Raw } from "./src/transport/index.js";', resolveDir: process.env.SDK_PACKAGE_ROOT ?? process.cwd() }, bundle:true, format:'esm', platform:'node', outfile:path.join(temp,'sdk.mjs'),
     plugins:[{name:'release-engine',setup(b){b.onResolve({filter:/^flatsql$/},()=>({path:engineEntry,external:true}));}}] });
-  const { createFlatSqlRuntimeStore, createFlatBufferStreamIngestor } = await import(pathToFileURL(path.join(temp,'sdk.mjs')));
+  const { createFlatSqlRuntimeStore, createFlatBufferStreamIngestor, createCidV1Raw } = await import(pathToFileURL(path.join(temp,'sdk.mjs')));
   const converter = await FlatcRunner.init();
   const source = await fs.readFile(new URL('../node_modules/spacedatastandards.org/schema/GJN/main.fbs',import.meta.url),'utf8');
   converter.mountFile('/GJN.fbs',source);converter.mountFile('/out/.keep','');
@@ -37,5 +38,28 @@ try {
   const routed=createFlatBufferStreamIngestor({rows,frameRouter:async()=>{throw Error('route failed');}});
   await assert.rejects(routed.pushBytes(frame),/route failed/);await assert.rejects(routed.finish(),/route failed/);
   assert.equal((await rows.listRows('$GJN')).length,1);
-  console.log('SDK FLATSQL E2E PASS: binary chunks, durable row identity, dedupe, typed QRP, GJN, failure propagation and reopen');
+  const { schemas, products } = await catalogFixtures(converter, createCidV1Raw);
+  for (const spec of schemas) await rows.registerSchema(spec);
+  const catalog = createFlatBufferStreamIngestor({ rows });
+  const stream = Buffer.concat(products.map(p => p.frame));
+  for (let at = 0; at < stream.length; at += 17) await catalog.pushBytes(stream.subarray(at, at + 17));
+  await catalog.finish();
+  assert.equal(catalog.stats.framesAppended, products.length);
+  assert.equal((await rows.listRows()).length, 1 + products.length);
+  const handles = [];
+  for (const { schemaFileId, frame } of products) {
+    handles.push(await rows.appendRow({ schemaFileId, payload: frame.slice(4) }));
+  }
+  assert.equal((await rows.listRows()).length, 1 + products.length);
+  await rows.close();
+  rows = createFlatSqlRuntimeStore({ ...options, schemas: [schema, ...schemas] });
+  assert.deepEqual(await rows.resolveRow(handle), listed[0]);
+  assert.equal((await rows.listRows()).length, 1 + products.length);
+  for (const [i, product] of products.entries()) {
+    const row = await rows.resolveRow(handles[i]);
+    assert.deepEqual(row.handle, handles[i]);
+    assert.equal(row.handle.schemaFileId, product.schemaFileId);
+    await product.check(row.payload);
+  }
+  console.log('SDK FLATSQL E2E PASS: binary chunks, durable row identity, dedupe, typed QRP, GJN, OMM/OCM source receipts, CAT product CIDs, failure propagation and reopen');
 } finally { await rows?.close(); await fs.rm(temp,{recursive:true,force:true}); }

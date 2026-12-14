@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+
+The SDK now uses the same spacedatastandards.org 1.340.0 as its templates.
+An orbit record can cite several retrievals from one source. The packed SDK
+check reopens FlatSQL and verifies the OMM and OCM receipts and the catalog
+links to each size-prefixed SGP4, SGP4-XP and AP record (stack #2373).
+
 ## 0.18.0
 
 ### The data_proxy family: a metadata store and a pass-through proxy (stack #2364)
