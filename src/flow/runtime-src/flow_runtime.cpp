@@ -343,6 +343,10 @@ struct QueuedFrame {
   uint8_t ownership = kFlowHostOwned;
   uint8_t mutability = kFlowImmutable;
   uint8_t tracks_external_lifetime = 0;
+  // The trigger whose ingress put this frame in its queue (kInvalidIndex for a
+  // routed node output): its FlowIngressRuntimeState.queued_frames counts the
+  // frame until an invocation takes it (stack #2458).
+  uint32_t ingress_trigger = 0xFFFFFFFFu;
 
   const uint8_t *data() const {
     if (!storage || payload_size == 0) return nullptr;
@@ -1059,6 +1063,10 @@ FLOW_EXPORT int32_t space_data_module_runtime_begin_node_invocation(int32_t node
   while (count < budget && !queue.empty()) {
     g_current_owned[count] = static_cast<QueuedFrame &&>(queue.front());
     queue.erase(queue.begin());
+    const uint32_t ingress = g_current_owned[count].ingress_trigger;
+    if (ingress < FLOW_TRIGGER_COUNT && g_ingress_states[ingress].queued_frames > 0) {
+      g_ingress_states[ingress].queued_frames--;
+    }
     count++;
   }
   g_invocation_generation++;
@@ -1213,7 +1221,11 @@ static void flow_enqueue_binding(const FlowTriggerBinding &binding,
     frame.frame_id = g_next_frame_id++;
     frame.storage = flow_copy_payload(nullptr, 0, 1, &frame.payload_offset);
   }
+  frame.ingress_trigger = binding.trigger_index;
   g_queues[binding.target_node].push_back(static_cast<QueuedFrame &&>(frame));
+  if (binding.trigger_index < FLOW_TRIGGER_COUNT) {
+    g_ingress_states[binding.trigger_index].queued_frames++;
+  }
   if (descriptor != nullptr && descriptor->trace_token != 0) {
     flow_retain_external_frame_id(descriptor->trace_token);
   }
@@ -1230,7 +1242,6 @@ FLOW_EXPORT void space_data_module_runtime_enqueue_trigger_frames(int32_t trigge
     flow_enqueue_binding(g_trigger_bindings[b], nullptr);
   }
   g_ingress_states[trigger_index].total_received++;
-  g_ingress_states[trigger_index].queued_frames++;
 }
 
 FLOW_EXPORT int32_t space_data_module_runtime_enqueue_trigger_frame(int32_t trigger_index,
@@ -1297,7 +1308,6 @@ FLOW_EXPORT int32_t space_data_module_runtime_enqueue_trigger_frame(int32_t trig
     enqueued++;
   }
   g_ingress_states[trigger_index].total_received++;
-  g_ingress_states[trigger_index].queued_frames++;
   return static_cast<int32_t>(enqueued);
 }
 

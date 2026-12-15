@@ -1097,6 +1097,7 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
   assert.equal(host.getNodeState(0).queuedFrames, 0);
   assert.equal(host.getNodeState(1).queuedFrames, 0);
   assert.equal(host.getIngressState(0).totalReceived, 0n);
+  assert.equal(host.getIngressState(0).queuedFrames, 0, "a refused trigger frame is not counted as queued");
   assert.equal(host.getRoutingState().rejectedFrames, 1n);
 
   assert.doesNotThrow(() =>
@@ -1108,6 +1109,9 @@ test("explicit trigger type validation is all-or-nothing across fanout bindings"
   );
   assert.equal(host.getNodeState(0).queuedFrames, 1);
   assert.equal(host.getNodeState(1).queuedFrames, 1);
+  // Stack #2458: one fire, two bindings: both queued copies count until a node takes them.
+  assert.equal(host.getIngressState(0).totalReceived, 1n);
+  assert.equal(host.getIngressState(0).queuedFrames, 2);
 });
 
 test("trigger fanout rejects incompatible SDS identities at check and compile time", async () => {

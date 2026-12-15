@@ -3342,8 +3342,13 @@ export interface FlowNodeState {
 }
 
 export interface FlowIngressState {
+  /** Trigger fires accepted (one per fire, whatever its binding count). */
   totalReceived: bigint;
   totalDropped: bigint;
+  /**
+   * This trigger's frames still in node queues (one per binding) that no invocation has taken yet. A drained run
+   * leaves 0; non-zero after a drain is residue no node could take (a required port still empty).
+   */
   queuedFrames: number;
 }
 

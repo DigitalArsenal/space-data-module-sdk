@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.1
+
+### Flow ingress `queued_frames` counts what is still queued (stack #2458)
+
+The compiled flow runtime's `FlowIngressRuntimeState.queued_frames` was only ever incremented. Nothing
+decremented it when an invocation took a trigger's frame. So after every run it was non-zero. The SDN host
+reads it to find residue, and it logged `trigger "<id>" left N unconsumed ingress frame(s) — resetting instance
+state` and reset the instance after every timer and HTTP run.
+
+- Each queued trigger frame now carries its trigger. `queued_frames` counts the frames a trigger put in
+  node queues (one per binding) until an invocation takes them. A drained run leaves 0. A frame that no node
+  could take (a required port still empty) stays counted until `reset_state`. `total_received` is
+  unchanged (one per fire). No ABI change: the struct, the exports and their layout are the same.
+- Flows pick this up when they are next compiled. The runtime is compiled into each flow from
+  `src/flow/runtime-src/flow_runtime.cpp`.
+- `scripts/e2e/flow-ingress-queued.mjs` runs one signed flow on three hosts and checks that every step's
+  node, ingress and routing state and the sink bytes are byte-identical:
+  - browser (Chromium, `createFlowRuntimeHost`);
+  - V8;
+  - native WasmEdge.
+  It covers four cases: a fan-out frame (2 → 0), a frameless fire (2 → 0), a stalled frame (1 → 1), and
+  `resetState` (0). `test/wasmedge-flow-host.e2e.mjs` and `test/flow-compiler.test.js` assert the same.
+
 ## 0.21.0
 
 ### http.request_batch: parallel bounded upstream fetches (stack #2391)
