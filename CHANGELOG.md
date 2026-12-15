@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.22.0
+
+### `ModuleThreadModel.WASI_THREADS`: threading modules stop declaring Emscripten (stack #2463)
+
+The threaded model has always been built by clang `--target=wasm32-wasip1-threads` over a shared imported
+memory. That is the wasi-threads contract (`wasi_thread_start`, `thread-spawn`). Yet the only name a module
+could declare for it was `emscripten-pthreads`, so sdn-ap and the catalog-builder chain had to declare an
+Emscripten model they never use.
+
+- **`ModuleThreadModel.WASI_THREADS = "wasi-threads"`**, additive. `compileModuleFromSource` and the CLI
+  `--thread-model` option accept it. It is the name the compile
+  reports (`result.threadModel`, `guestLink.threadModel`, `compiler` "wasm32-wasi-clang++ (wasi-threads)").
+  `runtimeTargets: ["wasmedge"]` now infers it.
+- **`emscripten-pthreads` is a deprecated alias** through 0.22.x. It compiles to the same bytes and is
+  reported as `wasi-threads`. Its first use emits one `DeprecationWarning` (`SDM_THREAD_MODEL_ALIAS`).
+  The flag and artifact guards hold the alias to the same contract. The flow compiler already read both
+  names as `wasi-threads`. A build script that compares `result.threadModel` with a manifest that
+  still says `emscripten-pthreads` must move the manifest to `wasi-threads`, or normalize before comparing.
+- A threaded build's guest-link `metadata.json` now records `"threadModel": "wasi-threads"`. Every flow
+  compiler since 0.10 reads that value as the threaded model, so older flow builds link the new objects.
+- No ABI change. A module that moves from the alias to `wasi-threads` gets the same exports, imports,
+  memory and table. `test/pthreads-artifact-guardrail.test.js` asserts that module.wasm and the
+  guest-link object are byte-identical under both names. `scripts/e2e/simd128-option.mjs` asserts that a
+  `wasi-threads` build is byte-identical to the 0.10-era baseline's `emscripten-pthreads` build.
+
 ## 0.21.1
 
 ### Flow ingress `queued_frames` counts what is still queued (stack #2458)

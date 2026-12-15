@@ -34,7 +34,7 @@ async function guest() {
   resolveWasiThreadsToolchain({ force: true });
   try {
   compilation = await compileModuleFromSource({
-    language: "c++", threadModel: "emscripten-pthreads",
+    language: "c++", threadModel: "wasi-threads",
     sourceCode: await fs.readFile(new URL("./support/tlsOwnerGuest.cpp", import.meta.url), "utf8"),
     manifest: {
       pluginId: "com.digitalarsenal.test.owner-tls", name: "Owner TLS", version: "0.1.0",

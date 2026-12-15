@@ -970,10 +970,10 @@ test("wasmedge-targeted compile resolves to the pthread thread model", async (t)
     language: "c++",
   });
 
-  assert.equal(result.threadModel, ModuleThreadModel.EMSCRIPTEN_PTHREADS);
+  assert.equal(result.threadModel, ModuleThreadModel.WASI_THREADS);
   assert.equal(
     result.guestLink?.threadModel,
-    ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+    ModuleThreadModel.WASI_THREADS,
   );
   assert.match(result.compiler, /wasi-threads/i);
   assert.equal(result.report.ok, true);
@@ -1006,7 +1006,7 @@ test("wasmedge-targeted pthread builds emit the wasi-threads contract, not emscr
     new WebAssembly.Module(result.wasmBytes),
   );
 
-  assert.equal(result.threadModel, ModuleThreadModel.EMSCRIPTEN_PTHREADS);
+  assert.equal(result.threadModel, ModuleThreadModel.WASI_THREADS);
   // The isomorphic wasi-threads contract: imports wasi.thread-spawn + shared
   // env.memory, exports wasi_thread_start, and imports NONE of Emscripten's
   // browser-only worker/mailbox hooks.

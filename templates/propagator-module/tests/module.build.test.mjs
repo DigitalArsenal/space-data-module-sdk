@@ -86,7 +86,7 @@ test("__MODULE_NAME__ artifact exposes the propagator ABI exports", async (t) =>
   }
   // This module declares wasi-sequential and must not link the wasi-threads
   // contract — its absence here is a POSITIVE assertion, not an oversight,
-  // and catches an accidental regression to emscripten-pthreads just as
+  // and catches an accidental regression to wasi-threads just as
   // loudly as a missing export would.
   assert.ok(
     !inspection.exports.includes("wasi_thread_start"),

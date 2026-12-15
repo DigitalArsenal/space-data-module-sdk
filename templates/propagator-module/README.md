@@ -84,7 +84,7 @@ sequential within one, and the ABI puts the sharding decision on the HOST
 remove that. `resolveThreadModel` reads the compile option, not
 `manifest.threadModel`, and otherwise infers the model from
 `runtimeTargets`, where `"wasmedge"` infers the OTHER model
-(`emscripten-pthreads`, which in this SDK means the clang
+(`wasi-threads`, the clang
 `wasm32-wasip1-threads` / wasi-threads contract — never `emcc -pthread`,
 which cannot thread under WasmEdge at all). Passing `threadModel` in
 `build.js` sidesteps that inference and is what keeps this manifest's

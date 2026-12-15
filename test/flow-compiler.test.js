@@ -1983,7 +1983,7 @@ test("flow compile routes an all-wasi guest set through the wasi-threads linker"
       '  return value.load();\n' +
       '}\n',
     language: "c++",
-    threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+    threadModel: ModuleThreadModel.WASI_THREADS,
     catalog: catalogForManifests(manifest),
     keepTempDir: true,
   });
@@ -2011,7 +2011,7 @@ test("flow compile routes an all-wasi guest set through the wasi-threads linker"
   });
   const analysis = analyzeWasmThreadFeatures(result.wasmBytes);
 
-  assert.equal(compilation.guestLink.threadModel, "emscripten-pthreads");
+  assert.equal(compilation.guestLink.threadModel, "wasi-threads");
   assert.equal(result.check.threadModel, "wasi-threads");
   assert.match(result.artifact.compiler, /wasi-threads/i);
   assert.equal(analysis.isIsomorphicPthreads, true, JSON.stringify(analysis));

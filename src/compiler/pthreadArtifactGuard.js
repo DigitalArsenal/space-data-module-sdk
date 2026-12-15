@@ -18,6 +18,8 @@ import { readDeclaredFeatures } from "./wasmTargetFeatures.js";
 // wasi-threads artifact (NOT an Emscripten Web-Worker build). See
 // docs/isomorphic-pthreads.md and wasiThreadsToolchain.js.
 const EMSCRIPTEN_PTHREADS = "emscripten-pthreads";
+// The model's name since 0.22.0 (stack #2463); EMSCRIPTEN_PTHREADS is its deprecated alias. Both are this guard's model.
+const WASI_THREADS = "wasi-threads";
 
 // The non-bypassable final-LINK flag set for the isomorphic-pthreads model.
 //
@@ -84,7 +86,7 @@ export function assertSequentialFlagsAbsent(args, context = {}) {
   }
   return args;
 }
-const SEQUENTIAL_MIRROR_PTHREAD_MODEL = "emscripten-pthreads";
+const SEQUENTIAL_MIRROR_PTHREAD_MODEL = "wasi-threads";
 
 export const PTHREAD_FINAL_LINK_FLAGS = Object.freeze([
   "-pthread",
@@ -118,7 +120,7 @@ const PTHREAD_MAX_MEMORY_PREFIX = "-Wl,--max-memory=";
  * @param {{ threadModel?: string }} [context]
  */
 export function assertPthreadFlagsPresent(args, context = {}) {
-  if (context.threadModel !== EMSCRIPTEN_PTHREADS) {
+  if (context.threadModel !== WASI_THREADS && context.threadModel !== EMSCRIPTEN_PTHREADS) {
     return;
   }
   const argList = Array.isArray(args) ? args.map((value) => String(value)) : [];

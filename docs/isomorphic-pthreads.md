@@ -46,7 +46,7 @@ wasm target.
 - `single-thread` — portable, no shared memory, no atomics. Default for
   `runtimeTargets: ["browser"]` and `["browser", "wasmedge"]`. Built with
   Emscripten (emception, in-process).
-- `emscripten-pthreads` — the isomorphic threaded model (the enum value string
+- `wasi-threads` (`ModuleThreadModel.WASI_THREADS`, 0.22.0) — the isomorphic threaded model; `emscripten-pthreads` is its deprecated alias through 0.22.x (the enum value string
   is historical; it now compiles to a **wasi-threads** artifact, not an
   Emscripten Web-Worker build). Default for `runtimeTargets: ["wasmedge"]`.
   Built with the wasi-threads toolchain.
@@ -113,7 +113,7 @@ downstream validators, deploy gates, and tests.
 
 Note that the wasi-threads contract (thread-spawn import + `wasi_thread_start`
 export) appears only when the module **actually spawns threads** — the linker
-pulls in that machinery on demand. A module declared `emscripten-pthreads` that
+pulls in that machinery on demand. A module declared `wasi-threads` that
 never spawns a thread will therefore fail this guardrail; such a module should
 use the `single-thread` model instead.
 

@@ -96,6 +96,13 @@ extern "C" __attribute__((weak)) void emscripten_notify_memory_growth(int) {}
 
 export const ModuleThreadModel = Object.freeze({
   SINGLE_THREAD: "single-thread",
+  // Real threads: clang --target=wasm32-wasip1-threads over a shared imported
+  // memory, the wasi-threads contract (wasi_thread_start, thread-spawn). This is
+  // the name a threading module declares (stack #2463).
+  WASI_THREADS: "wasi-threads",
+  // DEPRECATED alias of WASI_THREADS, accepted for one release (0.22.x) and
+  // normalized to "wasi-threads" everywhere it is read. The model was never
+  // built by Emscripten; the name was a contract violation.
   EMSCRIPTEN_PTHREADS: "emscripten-pthreads",
   // Inherently-sequential guests that must still be built by the sanctioned
   // clang wasm32-wasip1-threads toolchain. NOT an optimisation and NOT
@@ -157,7 +164,7 @@ function ensureExportableMethodIds(manifest) {
 
 function usesPthreadCompileFlags(options = {}) {
   return (
-    options.threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS ||
+    options.threadModel === ModuleThreadModel.WASI_THREADS ||
     options.sharedMemory === true
   );
 }
@@ -300,7 +307,7 @@ function buildCompilerArgs(exportedSymbols, options = {}) {
     return sequentialArgs;
   }
 
-  const isPthreads = options.threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS;
+  const isPthreads = options.threadModel === ModuleThreadModel.WASI_THREADS;
   if (isPthreads) {
     // Non-bypassable enforced pthreads final-LINK flag set (source of truth:
     // PTHREAD_FINAL_LINK_FLAGS). These are wasi-threads (wasm-ld) flags, NOT
@@ -365,7 +372,7 @@ function buildCompilerArgs(exportedSymbols, options = {}) {
 }
 
 function buildSourceCompilerArgs(options = {}) {
-  const isPthreads = options.threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS;
+  const isPthreads = options.threadModel === ModuleThreadModel.WASI_THREADS;
   // -mbulk-memory: see buildCompilerArgs — memcpy/memset become native
   // memory.copy/memory.fill (loop C.5).
   const args = ["-O3", "-mbulk-memory", "-DNDEBUG"];
@@ -420,7 +427,7 @@ function resolveSimd128(value, threadModel) {
   if (threadModel === ModuleThreadModel.SINGLE_THREAD) {
     throw new Error(
       `simd128 requires threadModel "${ModuleThreadModel.WASI_SEQUENTIAL}" or ` +
-        `"${ModuleThreadModel.EMSCRIPTEN_PTHREADS}": SIMD is built by the clang ` +
+        `"${ModuleThreadModel.WASI_THREADS}": SIMD is built by the clang ` +
         `wasm32-wasip1-threads toolchain, not the legacy Emscripten "${ModuleThreadModel.SINGLE_THREAD}" model.`,
     );
   }
@@ -434,7 +441,9 @@ function moduleCodeCompilerArgs(options = {}) {
   return options.simd128 === true ? [SIMD128_COMPILE_FLAG] : [];
 }
 
-function normalizeThreadModel(value) {
+let warnedThreadModelAlias = false;
+
+export function normalizeThreadModel(value) {
   if (value === undefined || value === null || value === "") {
     return null;
   }
@@ -442,16 +451,29 @@ function normalizeThreadModel(value) {
   if (normalized === ModuleThreadModel.SINGLE_THREAD) {
     return ModuleThreadModel.SINGLE_THREAD;
   }
+  if (normalized === ModuleThreadModel.WASI_THREADS) {
+    return ModuleThreadModel.WASI_THREADS;
+  }
   if (normalized === ModuleThreadModel.EMSCRIPTEN_PTHREADS) {
-    return ModuleThreadModel.EMSCRIPTEN_PTHREADS;
+    if (!warnedThreadModelAlias) {
+      warnedThreadModelAlias = true;
+      globalThis.process?.emitWarning?.(
+        `threadModel "${ModuleThreadModel.EMSCRIPTEN_PTHREADS}" is a deprecated alias of ` +
+          `"${ModuleThreadModel.WASI_THREADS}" (the model is clang wasm32-wasip1-threads, never Emscripten); ` +
+          "declare \"wasi-threads\". The alias is accepted through 0.22.x.",
+        { type: "DeprecationWarning", code: "SDM_THREAD_MODEL_ALIAS" },
+      );
+    }
+    return ModuleThreadModel.WASI_THREADS;
   }
   if (normalized === ModuleThreadModel.WASI_SEQUENTIAL) {
     return ModuleThreadModel.WASI_SEQUENTIAL;
   }
   throw new Error(
     `Unsupported threadModel "${value}". Expected one of ` +
-      `"${ModuleThreadModel.SINGLE_THREAD}", "${ModuleThreadModel.EMSCRIPTEN_PTHREADS}", ` +
-      `"${ModuleThreadModel.WASI_SEQUENTIAL}".`,
+      `"${ModuleThreadModel.SINGLE_THREAD}", "${ModuleThreadModel.WASI_THREADS}", ` +
+      `"${ModuleThreadModel.WASI_SEQUENTIAL}" ("${ModuleThreadModel.EMSCRIPTEN_PTHREADS}" is a deprecated alias of ` +
+      `"${ModuleThreadModel.WASI_THREADS}").`,
   );
 }
 
@@ -519,14 +541,14 @@ function resolveThreadModel({ manifest, threadModel } = {}) {
   // it is a deployment fact, not a concurrency fact — so it must never select a
   // toolchain.
   if (runtimeTargets.includes(RuntimeTarget.WASMEDGE)) {
-    return ModuleThreadModel.EMSCRIPTEN_PTHREADS;
+    return ModuleThreadModel.WASI_THREADS;
   }
   if (runtimeTargets.includes(RuntimeTarget.BROWSER)) {
     throw new Error(
       "Cannot infer a thread model from runtimeTargets [browser]: targeting a " +
         "browser does not say whether the guest threads, and it must never imply " +
         "the Emscripten toolchain. Declare threadModel explicitly — " +
-        `"${ModuleThreadModel.EMSCRIPTEN_PTHREADS}" (real wasi-threads), ` +
+        `"${ModuleThreadModel.WASI_THREADS}" (real threads, clang wasm32-wasip1-threads), ` +
         `"${ModuleThreadModel.WASI_SEQUENTIAL}" (clang wasi, provably never spawns a thread; ` +
         "requires manifest.sequentialJustification), or " +
         `"${ModuleThreadModel.SINGLE_THREAD}" (legacy Emscripten).`,
@@ -537,7 +559,7 @@ function resolveThreadModel({ manifest, threadModel } = {}) {
 
 function requiresSystemEmscripten(threadModel, options = {}) {
   return (
-    threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS ||
+    threadModel === ModuleThreadModel.WASI_THREADS ||
     options.sharedMemory === true
   );
 }
@@ -755,7 +777,7 @@ async function ensureSystemCompilerAvailable(command) {
   } catch (error) {
     if (error?.code === "ENOENT") {
       throw new Error(
-        `System Emscripten toolchain is required for "${ModuleThreadModel.EMSCRIPTEN_PTHREADS}" builds, but "${command}" was not found on PATH.`,
+        `System Emscripten toolchain is required for shared-memory single-thread builds, but "${command}" was not found on PATH.`,
       );
     }
     throw error;
@@ -1408,7 +1430,7 @@ export async function compileModuleFromSource(options = {}) {
   // BOTH wasi models use the sanctioned clang wasm32-wasip1-threads toolchain.
   // The difference is the link shape and which artifact guard applies.
   const useWasiThreads =
-    threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS ||
+    threadModel === ModuleThreadModel.WASI_THREADS ||
     threadModel === ModuleThreadModel.WASI_SEQUENTIAL;
   const useSystemEmscripten =
     !useWasiThreads && requiresSystemEmscripten(threadModel, compileOptions);
@@ -1457,7 +1479,7 @@ export async function compileModuleFromSource(options = {}) {
     // atomics wasm must FAIL the compile here rather than ship. See
     // docs/isomorphic-pthreads.md.
     let threadFeatures = null;
-    if (threadModel === ModuleThreadModel.EMSCRIPTEN_PTHREADS) {
+    if (threadModel === ModuleThreadModel.WASI_THREADS) {
       threadFeatures = assertPthreadArtifact(wasmBytes, {
         source: resolvedOutputPath,
       });

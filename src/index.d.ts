@@ -1535,11 +1535,16 @@ export interface GuestLinkArtifact {
  */
 export type ModuleThreadModelName =
   | "single-thread"
+  | "wasi-threads"
+  /** @deprecated Alias of "wasi-threads", accepted through 0.22.x and normalized to it. */
   | "emscripten-pthreads"
   | "wasi-sequential";
 
 export const ModuleThreadModel: {
   readonly SINGLE_THREAD: "single-thread";
+  /** Real threads: clang wasm32-wasip1-threads over a shared imported memory (the wasi-threads contract). */
+  readonly WASI_THREADS: "wasi-threads";
+  /** @deprecated Alias of WASI_THREADS, accepted through 0.22.x; compiles and reports as "wasi-threads". */
   readonly EMSCRIPTEN_PTHREADS: "emscripten-pthreads";
   readonly WASI_SEQUENTIAL: "wasi-sequential";
 };
@@ -1593,7 +1598,7 @@ export function compileModuleFromSource(options: {
    * target("simd128") attribute) is recorded as if declared and warned about, not
    * refused yet; undeclared SIMD will become an error in a later release.
    * Relaxed-SIMD is always refused: its results are implementation-defined. Needs
-   * `threadModel` "wasi-sequential" or "emscripten-pthreads" (the clang
+   * `threadModel` "wasi-sequential" or "wasi-threads" (the clang
    * wasm32-wasip1-threads toolchain).
    */
   simd128?: boolean;

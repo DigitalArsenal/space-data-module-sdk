@@ -366,7 +366,7 @@ selection.
 
 - `compileModuleFromSource({ threadModel })` accepts an explicit thread model.
 - If `threadModel` is omitted, the SDK resolves it from `manifest.runtimeTargets`.
-- `runtimeTargets: ["wasmedge"]` defaults to `emscripten-pthreads`.
+- `runtimeTargets: ["wasmedge"]` defaults to `wasi-threads`.
 - `runtimeTargets: ["browser", "wasmedge"]` defaults to `single-thread`.
 - Other targets currently default to `single-thread`.
 
@@ -390,7 +390,7 @@ semantics.
 `compileModuleFromSource({ simd128: true })` compiles the module's own code and its `libraries` with
 `-msimd128`: `__wasm_simd128__` is defined, clang vector types and `wasm_simd128.h` lower to `v128`
 instructions, and the compiler may vectorize. It needs `threadModel` `"wasi-sequential"` or
-`"emscripten-pthreads"` (the clang `wasm32-wasip1-threads` toolchain); the legacy `"single-thread"`
+`"wasi-threads"` (the clang `wasm32-wasip1-threads` toolchain; `"emscripten-pthreads"` is its deprecated alias through 0.22.x); the legacy `"single-thread"`
 model refuses it. The generated manifest exports and invoke bridge keep their flags.
 
 - A module that does not opt in compiles with exactly the flags it always did: its `module.wasm`
@@ -545,7 +545,7 @@ const compilation = await compileModuleFromSource({
   sourceCode,
   language: "c",
   // Optional. Defaults from manifest.runtimeTargets.
-  // threadModel: "emscripten-pthreads",
+  // threadModel: "wasi-threads",
 });
 
 const bundle = await createSingleFileBundle({

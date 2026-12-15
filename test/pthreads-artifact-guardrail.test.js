@@ -132,7 +132,7 @@ function compilePthreadModule() {
       manifest: createTestManifest(),
       sourceCode: THREADED_CPP_SOURCE,
       language: "c++",
-      threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+      threadModel: ModuleThreadModel.WASI_THREADS,
     });
   }
   return cachedPthreadCompile;
@@ -234,7 +234,7 @@ test("flag assembler carries the mandated wasi-threads link flags, no emscripten
 
   assert.doesNotThrow(() =>
     assertPthreadFlagsPresent([...PTHREAD_FINAL_LINK_FLAGS], {
-      threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+      threadModel: ModuleThreadModel.WASI_THREADS,
     }),
   );
   const stripped = PTHREAD_FINAL_LINK_FLAGS.filter(
@@ -243,7 +243,7 @@ test("flag assembler carries the mandated wasi-threads link flags, no emscripten
   assert.throws(
     () =>
       assertPthreadFlagsPresent(stripped, {
-        threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+        threadModel: ModuleThreadModel.WASI_THREADS,
       }),
     /shared-memory/,
   );
@@ -258,7 +258,7 @@ test("pthreads compile emits a validated wasi-threads shared-memory/atomics wasm
     return;
   }
   const result = await compilePthreadModule();
-  assert.equal(result.threadModel, ModuleThreadModel.EMSCRIPTEN_PTHREADS);
+  assert.equal(result.threadModel, ModuleThreadModel.WASI_THREADS);
   assert.match(result.compiler, /wasi-threads/);
 
   assert.ok(result.threadFeatures);
@@ -437,4 +437,36 @@ test("wasi-sequential compile emits an OWN, GROWABLE heap (not a fixed min==max 
     limits.min >= 16 * 1024 * 1024 / 65536,
     `wasi-sequential initial heap ${limits.min} pages is below the 16 MiB floor`,
   );
+});
+
+// Stack #2463: "wasi-threads" is the model's name; "emscripten-pthreads" is its deprecated alias for one release. The
+// alias compiles to the same bytes and reports the new name, so a module moving to it keeps exports, imports, memory
+// and table byte for byte.
+test("threadModel emscripten-pthreads is a deprecated alias: the same bytes, reported as wasi-threads", async (t) => {
+  if (!wasiThreadsAvailable()) {
+    t.skip("wasi-threads toolchain (wasm32-wasip1-threads) is not available.");
+    return;
+  }
+  const warnings = [];
+  const onWarning = (warning) => warnings.push(warning);
+  process.on("warning", onWarning);
+  t.after(() => process.off("warning", onWarning));
+  const canonical = await compilePthreadModule();
+  const alias = await compileModuleFromSource({
+    manifest: createTestManifest(),
+    sourceCode: THREADED_CPP_SOURCE,
+    language: "c++",
+    threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+  });
+  assert.equal(ModuleThreadModel.WASI_THREADS, "wasi-threads");
+  assert.equal(alias.threadModel, ModuleThreadModel.WASI_THREADS);
+  assert.equal(alias.guestLink?.threadModel, ModuleThreadModel.WASI_THREADS);
+  assert.match(alias.compiler, /wasi-threads/);
+  assert.deepEqual(Buffer.from(alias.wasmBytes), Buffer.from(canonical.wasmBytes), "module.wasm byte-identical");
+  assert.deepEqual(Buffer.from(alias.guestLink.objectBytes), Buffer.from(canonical.guestLink.objectBytes), "guest-link object byte-identical");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(warnings.some((w) => w.code === "SDM_THREAD_MODEL_ALIAS" && w.name === "DeprecationWarning"), "the alias warns once");
+  // The flag guard holds the alias to the same contract.
+  assert.throws(() => assertPthreadFlagsPresent(PTHREAD_FINAL_LINK_FLAGS.filter((f) => f !== "-Wl,--shared-memory"),
+    { threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS }), /shared-memory/);
 });
