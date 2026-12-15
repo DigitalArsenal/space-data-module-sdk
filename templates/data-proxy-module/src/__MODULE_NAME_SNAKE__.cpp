@@ -4,7 +4,8 @@
 // A data proxy keeps a metadata record of one external source ($DSR) and serves its records by pass-through:
 // a $QRP request becomes upstream HTTP, the reply becomes SDS records streamed back behind a $QRP page header,
 // and nothing is stored. Five pure, deterministic methods; HTTP, the timer and the $DSR store are the host's:
-//   describe        [TimerTick] (+ ModuleConfig)  -> $DSR on "source": identity, terms, served types, limits.
+//   describe        [TimerTick] (+ ModuleConfig)  -> $DSR on "source": identity, terms, served types, limits, and
+//                                                    REFRESH_CADENCE_S from the tick's INTERVAL_MS.
 //   probe_requests  TimerTick (+ ModuleConfig)    -> HttpRequest(s) on "requests": cheap upstream probes,
 //                                                    each CONTEXT a size-prefixed $DSR naming its target.
 //   fold_probe      HttpResponse(s) + $DSR        -> $DSR on "source": revision, freshness, counts, status.
@@ -61,7 +62,6 @@ constexpr const char* kAttribution =
     "Matzka, J., Stolle, C., Yamazaki, Y., Bronkalla, O. and Morschhauser, A. (2021). The geomagnetic Kp "
     "index and derived indices of geomagnetic activity. Space Weather, doi:10.1029/2020SW002641. "
     "F10.7: Dominion Radio Astrophysical Observatory and Natural Resources Canada.";
-constexpr uint32_t kRefreshCadenceS = 10800;  // the probe flow's timer: GFZ updates every 3-hour Kp interval
 constexpr uint32_t kRateLimitPerMin = 30;      // upstream requests per minute the node's edge may pass
 constexpr uint32_t kMaxRecords = 1000;         // MAX_RECORDS_PER_RESPONSE: the LIMIT ceiling
 constexpr uint32_t kDefaultLimit = 100;        // LIMIT absent or 0
@@ -378,7 +378,8 @@ SPWT spwOf(const Day& day, const R::HttpResponse* response, const std::string& s
 // ---- describe -----------------------------------------------------------------------------------------
 
 // The source as it is configured, before any probe: the one home of its identity, terms and limits.
-void describeSource(const SourceConfig& cfg, DSRT& dsr) {
+// REFRESH_CADENCE_S is the node's, not the module's: the cadence the host runs the probe at (stack #2426).
+void describeSource(const SourceConfig& cfg, uint32_t refreshCadenceS, DSRT& dsr) {
   dsr = DSRT();
   dsr.SOURCE_ID = kSourceId;
   dsr.NAME = kName;
@@ -395,7 +396,7 @@ void describeSource(const SourceConfig& cfg, DSRT& dsr) {
     dsr.SERVED_TYPES.push_back(std::move(type));
   }
   dsr.REVISION_KIND = dsrRevisionKind::LAST_MODIFIED;
-  dsr.REFRESH_CADENCE_S = kRefreshCadenceS;
+  dsr.REFRESH_CADENCE_S = refreshCadenceS;
   dsr.RATE_LIMIT_PER_MIN = kRateLimitPerMin;
   dsr.MAX_RECORDS_PER_RESPONSE = kMaxRecords;
 }
@@ -411,10 +412,20 @@ int describeSourceStage() {
   const char* const ports[2] = {"tick", nullptr};
   if (collect(ports, in)) return 1;
   if (in.frames[0].size() > 1) return fail("invalid-input", "at most one frame on tick");
+  // The tick's INTERVAL_MS is the cadence the node runs this probe at; no tick (not fired by a timer) is 0,
+  // "not scheduled".
+  uint64_t intervalMs = 0;
+  if (!in.frames[0].empty()) {
+    flatbuffers::Verifier v(in.frames[0][0]->payload, in.frames[0][0]->payload_length);
+    if (!R::TimerTickBufferHasIdentifier(in.frames[0][0]->payload) || !R::VerifyTimerTickBuffer(v)) {
+      return fail("invalid-input", "tick is not a TimerTick (TICK)");
+    }
+    intervalMs = R::GetTimerTick(in.frames[0][0]->payload)->INTERVAL_MS();
+  }
   SourceConfig cfg;
   if (readConfig(in.config, cfg)) return 1;
   DSRT dsr;
-  describeSource(cfg, dsr);
+  describeSource(cfg, sdm::proxy::refreshCadenceS(intervalMs), dsr);
   return emitSource(dsr);
 }
 

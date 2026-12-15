@@ -12,6 +12,11 @@ table TimerTick {
   FIRED_MS: uint64;
   /// How many times this trigger has fired since the flow started (0-based).
   SEQUENCE: uint64;
+  /// The cadence the node runs this trigger at, milliseconds; 0 = the trigger is not on a schedule. The host
+  /// stamps it on every fire of the trigger (scheduled or not), evaluated at the fire: the interval its scheduler
+  /// resolved, or the base window of the service's retrieval gate when that is longer; failure backoff excluded.
+  /// A data_proxy's describe writes it as the $DSR REFRESH_CADENCE_S (stack #2426).
+  INTERVAL_MS: uint64;
 }
 
 root_type TimerTick;

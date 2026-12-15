@@ -373,5 +373,15 @@ inline int64_t httpDateMs(std::string_view text) {
   return ((days * 24 + hour) * 60 + minute) * 60000ll + second * 1000ll;
 }
 
+// The $DSR REFRESH_CADENCE_S of a probe fired by a tick: the TimerTick INTERVAL_MS (the cadence the node runs the
+// probe at, stamped by the host on every fire) in whole seconds, rounded up so a sub-second cadence never reads
+// as 0, saturating at UINT32_MAX. 0 (no tick, or a trigger not on a schedule) is the IDL's "not scheduled". The
+// module states the node's cadence, never one of its own (stack #2426): `refreshCadenceS(tick ?
+// tick->INTERVAL_MS() : 0)`.
+inline uint32_t refreshCadenceS(uint64_t intervalMs) {
+  const uint64_t seconds = intervalMs / 1000u + (intervalMs % 1000u != 0 ? 1u : 0u);
+  return seconds > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(seconds);
+}
+
 }  // namespace proxy
 }  // namespace sdm

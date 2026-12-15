@@ -47,8 +47,18 @@ class TimerTick {
     const offset = this.bb.__offset(this.bb_pos, 10);
     return offset ? this.bb.readUint64(this.bb_pos + offset) : BigInt("0");
   }
+  /**
+   * The cadence the node runs this trigger at, milliseconds; 0 = the trigger is not on a schedule. The host
+   * stamps it on every fire of the trigger (scheduled or not), evaluated at the fire: the interval its scheduler
+   * resolved, or the base window of the service's retrieval gate when that is longer; failure backoff excluded.
+   * A data_proxy's describe writes it as the $DSR REFRESH_CADENCE_S (stack #2426).
+   */
+  INTERVAL_MS() {
+    const offset = this.bb.__offset(this.bb_pos, 12);
+    return offset ? this.bb.readUint64(this.bb_pos + offset) : BigInt("0");
+  }
   static startTimerTick(builder) {
-    builder.startObject(4);
+    builder.startObject(5);
   }
   static addTriggerId(builder, TRIGGER_IDOffset) {
     builder.addFieldOffset(0, TRIGGER_IDOffset, 0);
@@ -62,6 +72,9 @@ class TimerTick {
   static addSequence(builder, SEQUENCE) {
     builder.addFieldInt64(3, SEQUENCE, BigInt("0"));
   }
+  static addIntervalMs(builder, INTERVAL_MS) {
+    builder.addFieldInt64(4, INTERVAL_MS, BigInt("0"));
+  }
   static endTimerTick(builder) {
     const offset = builder.endObject();
     return offset;
@@ -72,12 +85,13 @@ class TimerTick {
   static finishSizePrefixedTimerTickBuffer(builder, offset) {
     builder.finish(offset, "TICK", true);
   }
-  static createTimerTick(builder, TRIGGER_IDOffset, SCHEDULED_MS, FIRED_MS, SEQUENCE) {
+  static createTimerTick(builder, TRIGGER_IDOffset, SCHEDULED_MS, FIRED_MS, SEQUENCE, INTERVAL_MS) {
     TimerTick.startTimerTick(builder);
     TimerTick.addTriggerId(builder, TRIGGER_IDOffset);
     TimerTick.addScheduledMs(builder, SCHEDULED_MS);
     TimerTick.addFiredMs(builder, FIRED_MS);
     TimerTick.addSequence(builder, SEQUENCE);
+    TimerTick.addIntervalMs(builder, INTERVAL_MS);
     return TimerTick.endTimerTick(builder);
   }
   unpack() {
@@ -85,7 +99,8 @@ class TimerTick {
       this.TRIGGER_ID(),
       this.SCHEDULED_MS(),
       this.FIRED_MS(),
-      this.SEQUENCE()
+      this.SEQUENCE(),
+      this.INTERVAL_MS()
     );
   }
   unpackTo(_o) {
@@ -93,14 +108,16 @@ class TimerTick {
     _o.SCHEDULED_MS = this.SCHEDULED_MS();
     _o.FIRED_MS = this.FIRED_MS();
     _o.SEQUENCE = this.SEQUENCE();
+    _o.INTERVAL_MS = this.INTERVAL_MS();
   }
 }
 class TimerTickT {
-  constructor(TRIGGER_ID = null, SCHEDULED_MS = BigInt("0"), FIRED_MS = BigInt("0"), SEQUENCE = BigInt("0")) {
+  constructor(TRIGGER_ID = null, SCHEDULED_MS = BigInt("0"), FIRED_MS = BigInt("0"), SEQUENCE = BigInt("0"), INTERVAL_MS = BigInt("0")) {
     __publicField(this, "TRIGGER_ID", TRIGGER_ID);
     __publicField(this, "SCHEDULED_MS", SCHEDULED_MS);
     __publicField(this, "FIRED_MS", FIRED_MS);
     __publicField(this, "SEQUENCE", SEQUENCE);
+    __publicField(this, "INTERVAL_MS", INTERVAL_MS);
   }
   pack(builder) {
     const TRIGGER_ID = this.TRIGGER_ID !== null ? builder.createString(this.TRIGGER_ID) : 0;
@@ -109,7 +126,8 @@ class TimerTickT {
       TRIGGER_ID,
       this.SCHEDULED_MS,
       this.FIRED_MS,
-      this.SEQUENCE
+      this.SEQUENCE,
+      this.INTERVAL_MS
     );
   }
 }

@@ -21,12 +21,14 @@ proxy flow, mounted at /api/v1/source/__MODULE_NAME__/records
   $HTQ ─▶ plan_request ─upstream─▶ hostcap/http-request ─▶ translate ─decision + page─▶ foundation/http-respond ─$HTR─▶
                  └─refusal ($QRP Error)───────────────────────────────────────────────▶
 
-probe flow, every REFRESH_CADENCE_S
+probe flow, on its timer (the node's cadence, written as REFRESH_CADENCE_S)
   TimerTick ─▶ describe ─$DSR────────────────────────────────▶ fold_probe ─$DSR─▶ egress.source (the node's store)
           └──▶ probe_requests ─requests─▶ hostcap/http-request ─▶┘
 ```
 
-- `describe` is the one home of the source's identity, terms, served types, cadence and limits.
+- `describe` is the one home of the source's identity, terms, served types and limits. Its
+  `REFRESH_CADENCE_S` is the node's, not the module's: the `TimerTick` `INTERVAL_MS` the host stamps on
+  every fire, through `sdm::proxy::refreshCadenceS`; no tick is 0, "not scheduled" (stack #2426).
 - `probe_requests` emits cheap upstream probes; each `CONTEXT` is a size-prefixed `$DSR` naming what it
   probes, so `fold_probe` knows which answer is which.
 - `fold_probe` folds the probe answers into the `$DSR`: revision, `UPSTREAM_UPDATED_AT_MS`, record counts,
@@ -97,7 +99,7 @@ responses and identical exit classes, and checks the decoded outputs against the
 ## Making it yours
 
 1. Name the source: the constants at the top of the source file (`kName`, `kProvider`, `kDefaultUrl`,
-   `kMediaType`, licence, attribution, cadence, limits) and `kServed`, one entry per record type served.
+   `kMediaType`, licence, attribution, limits) and `kServed`, one entry per record type served.
 2. Name the records: the SDS families in `build.mjs` (`SDS_FAMILIES`, keeping `QRP` and `DSR`), one
    `#include "<CODE>_generated.h"` line each in the source, and their `schemasUsed` entries.
 3. Probe it: one request per upstream resource in `probe_requests`; give a resource that is one served type's
@@ -112,7 +114,8 @@ responses and identical exit classes, and checks the decoded outputs against the
    `hostcap/http-request` -> `translate`, every request carrying the same `$QRP` as its `CONTEXT`. The family
    fixes the five methods and allows more (docs/data-proxy.md, "Fitting a source"; Skydex and FAA NOTAM in
    space-data-network-modules do this).
-5. Keep the probe flow's timer equal to `REFRESH_CADENCE_S`.
+5. Set the source's default probe cadence only as the probe flow trigger's `defaultIntervalMs`. The node may
+   run it at another cadence, and the `$DSR` states the one it runs; the module compiles in none.
 
 The scaffold named the module `__MODULE_NAME__` (the source id), its source file
 `__MODULE_NAME_SNAKE__.cpp`, its plugin `__PLUGIN_ID__` (`--plugin-id` overrides it) and its flows

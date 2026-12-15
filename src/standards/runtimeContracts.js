@@ -82,13 +82,13 @@ const headersOf = (list) => Object.fromEntries((list || []).map((h) => [h.NAME, 
 
 // ---- TimerTick --------------------------------------------------------------------------------------------------
 
-/** @param {{triggerId?:string, scheduledMs?:number, firedMs?:number, sequence?:number}} t */
+/** @param {{triggerId?:string, scheduledMs?:number, firedMs?:number, sequence?:number, intervalMs?:number}} t */
 export function encodeTimerTick(t = {}) {
-  return finish(new TimerTickT(str(t.triggerId), big(t.scheduledMs), big(t.firedMs), big(t.sequence)), TimerTick.finishTimerTickBuffer);
+  return finish(new TimerTickT(str(t.triggerId), big(t.scheduledMs), big(t.firedMs), big(t.sequence), big(t.intervalMs)), TimerTick.finishTimerTickBuffer);
 }
 export function decodeTimerTick(bytes) {
   const t = rootOf(bytes, TimerTick, TimerTick.getRootAsTimerTick, "TICK");
-  return { triggerId: t.TRIGGER_ID || "", scheduledMs: num(t.SCHEDULED_MS), firedMs: num(t.FIRED_MS), sequence: num(t.SEQUENCE) };
+  return { triggerId: t.TRIGGER_ID || "", scheduledMs: num(t.SCHEDULED_MS), firedMs: num(t.FIRED_MS), sequence: num(t.SEQUENCE), intervalMs: num(t.INTERVAL_MS) };
 }
 
 // ---- HttpRequest / HttpResponse -------------------------------------------------------------------------------

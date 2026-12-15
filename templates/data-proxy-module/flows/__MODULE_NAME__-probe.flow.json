@@ -3,7 +3,7 @@
   "name": "__MODULE_NAME__ metadata probe ($DSR)",
   "version": "0.1.0",
   "engineLinkage": "bridge",
-  "description": "TODO: describe the source's cadence. A timer fires __MODULE_NAME__'s describe (the source as configured: one $DSR) and probe_requests (cheap upstream probes, each CONTEXT a $DSR target) -> hostcap/http-request -> fold_probe, which folds every probe answer into the $DSR: revision, freshness, record counts, status. The folded $DSR leaves on egress.source for the node's source-metadata store (GET /api/v1/source/__MODULE_NAME__). The timer's interval is the $DSR REFRESH_CADENCE_S. No records are read into the node. In space-data-network-modules this file lives in the repository's flows/ directory.",
+  "description": "TODO: describe the source's cadence. A timer fires __MODULE_NAME__'s describe (the source as configured: one $DSR) and probe_requests (cheap upstream probes, each CONTEXT a $DSR target) -> hostcap/http-request -> fold_probe, which folds every probe answer into the $DSR: revision, freshness, record counts, status. The folded $DSR leaves on egress.source for the node's source-metadata store (GET /api/v1/source/__MODULE_NAME__). describe writes the cadence the node runs this timer at (the TimerTick INTERVAL_MS) as the $DSR REFRESH_CADENCE_S. No records are read into the node. In space-data-network-modules this file lives in the repository's flows/ directory.",
   "nodes": [
     {
       "nodeId": "describe",
@@ -88,7 +88,7 @@
       "kind": "timer",
       "source": "host-cron",
       "defaultIntervalMs": 10800000,
-      "description": "TODO: the source's own update cadence, equal to the $DSR REFRESH_CADENCE_S. Every 3 hours here: GFZ updates the nowcast table with each 3-hour Kp interval."
+      "description": "TODO: the source's default probe cadence; the node may run it at another, and the $DSR REFRESH_CADENCE_S states the one it runs. Every 3 hours here: GFZ updates the nowcast table with each 3-hour Kp interval."
     }
   ],
   "triggerBindings": [

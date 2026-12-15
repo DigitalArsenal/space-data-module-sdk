@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.20.0
+
+### TimerTick INTERVAL_MS: a data proxy states the cadence the node runs it at (stack #2426)
+
+A proxy's `$DSR` `REFRESH_CADENCE_S` came from a constant compiled into the module. The node may run the probe
+at another cadence: host-01 runs DSN Now's probe every 60 s while its `$DSR` said 5. The node uses the value
+for `Cache-Control` `max-age` on `/api/v1/source` routes, so the record must state the cadence the node runs.
+
+- `schemas/runtime/TimerTick.fbs` (`TICK`) gains `INTERVAL_MS: uint64`, appended. It is the cadence the node
+  runs the trigger at, in milliseconds; 0 means the trigger is not on a schedule. The host stamps it on every
+  fire of the trigger, evaluated at that fire. The value is the interval its scheduler resolved, or the base
+  window of the service's retrieval gate when that is longer. Failure backoff is excluded. The change is
+  additive: no ABI break and no new capability. The JS/TS and C++ bindings are regenerated, and
+  `encodeTimerTick`/`decodeTimerTick` (`space-data-module-sdk/runtime-contracts`) carry `intervalMs`.
+- `sdm::proxy::refreshCadenceS(intervalMs)` (`space_data_module_proxy.hpp`) converts the value in one place:
+  whole seconds, rounded up, saturating at UINT32_MAX. 0 means "not scheduled".
+- The data_proxy template's `describe` writes `REFRESH_CADENCE_S` from the tick, and writes 0 without one.
+  The template's `kRefreshCadenceS` is gone: the probe trigger's `defaultIntervalMs` is the only place a
+  default cadence lives. The template E2E checks a 60 s tick against the flow's 3 h default, 1.5 s -> 2, and
+  no tick -> 0, with browser == WasmEdge byte parity.
+- `docs/data-proxy.md`: "The cadence is the node's."
+
 ## 0.19.0
 
 ### The data_proxy template: five fixes from its first three proxies (stack #2390)

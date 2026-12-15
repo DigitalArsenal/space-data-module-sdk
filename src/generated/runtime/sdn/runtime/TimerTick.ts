@@ -66,8 +66,19 @@ SEQUENCE():bigint {
   return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
 }
 
+/**
+ * The cadence the node runs this trigger at, milliseconds; 0 = the trigger is not on a schedule. The host
+ * stamps it on every fire of the trigger (scheduled or not), evaluated at the fire: the interval its scheduler
+ * resolved, or the base window of the service's retrieval gate when that is longer; failure backoff excluded.
+ * A data_proxy's describe writes it as the $DSR REFRESH_CADENCE_S (stack #2426).
+ */
+INTERVAL_MS():bigint {
+  const offset = this.bb!.__offset(this.bb_pos, 12);
+  return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
+}
+
 static startTimerTick(builder:flatbuffers.Builder) {
-  builder.startObject(4);
+  builder.startObject(5);
 }
 
 static addTriggerId(builder:flatbuffers.Builder, TRIGGER_IDOffset:flatbuffers.Offset) {
@@ -86,6 +97,10 @@ static addSequence(builder:flatbuffers.Builder, SEQUENCE:bigint) {
   builder.addFieldInt64(3, SEQUENCE, BigInt('0'));
 }
 
+static addIntervalMs(builder:flatbuffers.Builder, INTERVAL_MS:bigint) {
+  builder.addFieldInt64(4, INTERVAL_MS, BigInt('0'));
+}
+
 static endTimerTick(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -99,12 +114,13 @@ static finishSizePrefixedTimerTickBuffer(builder:flatbuffers.Builder, offset:fla
   builder.finish(offset, 'TICK', true);
 }
 
-static createTimerTick(builder:flatbuffers.Builder, TRIGGER_IDOffset:flatbuffers.Offset, SCHEDULED_MS:bigint, FIRED_MS:bigint, SEQUENCE:bigint):flatbuffers.Offset {
+static createTimerTick(builder:flatbuffers.Builder, TRIGGER_IDOffset:flatbuffers.Offset, SCHEDULED_MS:bigint, FIRED_MS:bigint, SEQUENCE:bigint, INTERVAL_MS:bigint):flatbuffers.Offset {
   TimerTick.startTimerTick(builder);
   TimerTick.addTriggerId(builder, TRIGGER_IDOffset);
   TimerTick.addScheduledMs(builder, SCHEDULED_MS);
   TimerTick.addFiredMs(builder, FIRED_MS);
   TimerTick.addSequence(builder, SEQUENCE);
+  TimerTick.addIntervalMs(builder, INTERVAL_MS);
   return TimerTick.endTimerTick(builder);
 }
 
@@ -113,7 +129,8 @@ unpack(): TimerTickT {
     this.TRIGGER_ID(),
     this.SCHEDULED_MS(),
     this.FIRED_MS(),
-    this.SEQUENCE()
+    this.SEQUENCE(),
+    this.INTERVAL_MS()
   );
 }
 
@@ -123,6 +140,7 @@ unpackTo(_o: TimerTickT): void {
   _o.SCHEDULED_MS = this.SCHEDULED_MS();
   _o.FIRED_MS = this.FIRED_MS();
   _o.SEQUENCE = this.SEQUENCE();
+  _o.INTERVAL_MS = this.INTERVAL_MS();
 }
 }
 
@@ -131,7 +149,8 @@ constructor(
   public TRIGGER_ID: string|Uint8Array|null = null,
   public SCHEDULED_MS: bigint = BigInt('0'),
   public FIRED_MS: bigint = BigInt('0'),
-  public SEQUENCE: bigint = BigInt('0')
+  public SEQUENCE: bigint = BigInt('0'),
+  public INTERVAL_MS: bigint = BigInt('0')
 ){}
 
 
@@ -142,7 +161,8 @@ pack(builder:flatbuffers.Builder): flatbuffers.Offset {
     TRIGGER_ID,
     this.SCHEDULED_MS,
     this.FIRED_MS,
-    this.SEQUENCE
+    this.SEQUENCE,
+    this.INTERVAL_MS
   );
 }
 }

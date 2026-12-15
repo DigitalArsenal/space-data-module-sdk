@@ -28,6 +28,7 @@ struct TimerTickT : public ::flatbuffers::NativeTable {
   uint64_t SCHEDULED_MS = 0;
   uint64_t FIRED_MS = 0;
   uint64_t SEQUENCE = 0;
+  uint64_t INTERVAL_MS = 0;
 };
 
 /// A trigger firing: what the host's scheduler hands a flow's timer-bound node. Replaces the untyped
@@ -39,7 +40,8 @@ struct TimerTick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TRIGGER_ID = 4,
     VT_SCHEDULED_MS = 6,
     VT_FIRED_MS = 8,
-    VT_SEQUENCE = 10
+    VT_SEQUENCE = 10,
+    VT_INTERVAL_MS = 12
   };
   /// The flow trigger that fired (PLG trigger id).
   const ::flatbuffers::String *TRIGGER_ID() const {
@@ -57,6 +59,13 @@ struct TimerTick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint64_t SEQUENCE() const {
     return GetField<uint64_t>(VT_SEQUENCE, 0);
   }
+  /// The cadence the node runs this trigger at, milliseconds; 0 = the trigger is not on a schedule. The host
+  /// stamps it on every fire of the trigger (scheduled or not), evaluated at the fire: the interval its scheduler
+  /// resolved, or the base window of the service's retrieval gate when that is longer; failure backoff excluded.
+  /// A data_proxy's describe writes it as the $DSR REFRESH_CADENCE_S (stack #2426).
+  uint64_t INTERVAL_MS() const {
+    return GetField<uint64_t>(VT_INTERVAL_MS, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -65,6 +74,7 @@ struct TimerTick FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint64_t>(verifier, VT_SCHEDULED_MS, 8) &&
            VerifyField<uint64_t>(verifier, VT_FIRED_MS, 8) &&
            VerifyField<uint64_t>(verifier, VT_SEQUENCE, 8) &&
+           VerifyField<uint64_t>(verifier, VT_INTERVAL_MS, 8) &&
            verifier.EndTable();
   }
   TimerTickT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -88,6 +98,9 @@ struct TimerTickBuilder {
   void add_SEQUENCE(uint64_t SEQUENCE) {
     fbb_.AddElement<uint64_t>(TimerTick::VT_SEQUENCE, SEQUENCE, 0);
   }
+  void add_INTERVAL_MS(uint64_t INTERVAL_MS) {
+    fbb_.AddElement<uint64_t>(TimerTick::VT_INTERVAL_MS, INTERVAL_MS, 0);
+  }
   explicit TimerTickBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -104,8 +117,10 @@ inline ::flatbuffers::Offset<TimerTick> CreateTimerTick(
     ::flatbuffers::Offset<::flatbuffers::String> TRIGGER_ID = 0,
     uint64_t SCHEDULED_MS = 0,
     uint64_t FIRED_MS = 0,
-    uint64_t SEQUENCE = 0) {
+    uint64_t SEQUENCE = 0,
+    uint64_t INTERVAL_MS = 0) {
   TimerTickBuilder builder_(_fbb);
+  builder_.add_INTERVAL_MS(INTERVAL_MS);
   builder_.add_SEQUENCE(SEQUENCE);
   builder_.add_FIRED_MS(FIRED_MS);
   builder_.add_SCHEDULED_MS(SCHEDULED_MS);
@@ -118,14 +133,16 @@ inline ::flatbuffers::Offset<TimerTick> CreateTimerTickDirect(
     const char *TRIGGER_ID = nullptr,
     uint64_t SCHEDULED_MS = 0,
     uint64_t FIRED_MS = 0,
-    uint64_t SEQUENCE = 0) {
+    uint64_t SEQUENCE = 0,
+    uint64_t INTERVAL_MS = 0) {
   auto TRIGGER_ID__ = TRIGGER_ID ? _fbb.CreateString(TRIGGER_ID) : 0;
   return sdn::runtime::CreateTimerTick(
       _fbb,
       TRIGGER_ID__,
       SCHEDULED_MS,
       FIRED_MS,
-      SEQUENCE);
+      SEQUENCE,
+      INTERVAL_MS);
 }
 
 ::flatbuffers::Offset<TimerTick> CreateTimerTick(::flatbuffers::FlatBufferBuilder &_fbb, const TimerTickT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -143,6 +160,7 @@ inline void TimerTick::UnPackTo(TimerTickT *_o, const ::flatbuffers::resolver_fu
   { auto _e = SCHEDULED_MS(); _o->SCHEDULED_MS = _e; }
   { auto _e = FIRED_MS(); _o->FIRED_MS = _e; }
   { auto _e = SEQUENCE(); _o->SEQUENCE = _e; }
+  { auto _e = INTERVAL_MS(); _o->INTERVAL_MS = _e; }
 }
 
 inline ::flatbuffers::Offset<TimerTick> CreateTimerTick(::flatbuffers::FlatBufferBuilder &_fbb, const TimerTickT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -157,12 +175,14 @@ inline ::flatbuffers::Offset<TimerTick> TimerTick::Pack(::flatbuffers::FlatBuffe
   auto _SCHEDULED_MS = _o->SCHEDULED_MS;
   auto _FIRED_MS = _o->FIRED_MS;
   auto _SEQUENCE = _o->SEQUENCE;
+  auto _INTERVAL_MS = _o->INTERVAL_MS;
   return sdn::runtime::CreateTimerTick(
       _fbb,
       _TRIGGER_ID,
       _SCHEDULED_MS,
       _FIRED_MS,
-      _SEQUENCE);
+      _SEQUENCE,
+      _INTERVAL_MS);
 }
 
 inline const sdn::runtime::TimerTick *GetTimerTick(const void *buf) {
