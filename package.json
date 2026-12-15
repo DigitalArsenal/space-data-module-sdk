@@ -1,6 +1,6 @@
 {
   "name": "space-data-module-sdk",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "license": "Apache-2.0",
   "description": "Module SDK for building, validating, signing, and deploying WebAssembly modules on the Space Data Network.",
   "type": "module",
@@ -127,6 +127,7 @@
     "generate:vectors": "node ./examples/single-file-bundle/generate-vectors.mjs",
     "prepublishOnly": "npm test && npm run check:compliance && npm run check:generated-bindings",
     "e2e:shared-ephemeris-grid": "node scripts/e2e/shared-ephemeris-grid.mjs",
+    "e2e:http-request-batch": "node scripts/e2e/http-request-batch.mjs",
     "playground:build": "node ./playground/build.mjs",
     "playground:serve": "node ./playground/build.mjs && node ./playground/server.mjs",
     "playground:gate": "node ./playground/build.mjs && node ./playground/test/browser-gate.mjs",

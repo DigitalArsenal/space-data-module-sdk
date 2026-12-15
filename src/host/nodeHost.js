@@ -39,6 +39,7 @@ import {
   x25519SharedSecret,
 } from "../utils/wasmCrypto.js";
 import { derSignatureToRaw, rawSignatureToDer } from "../utils/ecdsaDer.js";
+import { httpBatchConcurrency, httpTimeoutError, requestHttpBatch } from "./httpBatch.js";
 import {
   matchesCronExpression,
   nextCronOccurrence,
@@ -98,6 +99,7 @@ export const NodeHostSupportedOperations = Object.freeze([
   "schedule.matches",
   "schedule.next",
   "http.request",
+  "http.request_batch",
   "websocket.exchange",
   "mqtt.publish",
   "mqtt.subscribeOnce",
@@ -471,9 +473,16 @@ function createTimeoutSignal(timeoutMs) {
 
   const duration = assertNonNegativeInteger(timeoutMs, "HTTP timeoutMs");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), duration);
+  const state = { timedOut: false };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    controller.abort();
+  }, duration);
   return {
     signal: controller.signal,
+    get timedOut() {
+      return state.timedOut;
+    },
     dispose() {
       clearTimeout(timer);
     },
@@ -1516,6 +1525,7 @@ export class NodeHost {
       options.filesystemRoot ?? options.fsRoot,
     );
     this.allowedHttpOrigins = normalizeAllowedOrigins(options.allowedHttpOrigins);
+    this.httpBatchConcurrency = httpBatchConcurrency(options.httpBatchConcurrency);
     this.allowedWebSocketOrigins = normalizeAllowedWebSocketOrigins(
       options.allowedWebSocketOrigins,
     );
@@ -1697,10 +1707,17 @@ export class NodeHost {
               headers: headersToObject(response.headers),
               body,
             };
+          } catch (error) {
+            throw timeout.timedOut ? httpTimeoutError(requestOptions.timeoutMs) : error;
           } finally {
             timeout.dispose();
           }
         }),
+      // N requests, at most httpBatchConcurrency in flight, answered in request order (src/host/httpBatch.js)
+      requestBatch: async (batchOptions = {}) =>
+        this.#withCapability("http", "http.request_batch", () =>
+          requestHttpBatch(batchOptions.requests, (request) => this.http.request(request), this.httpBatchConcurrency),
+        ),
     });
 
     this.websocket = Object.freeze({
@@ -2276,6 +2293,8 @@ export class NodeHost {
         return this.schedule.next(params.expression, params.from);
       case "http.request":
         return this.http.request(params);
+      case "http.request_batch":
+        return this.http.requestBatch(params);
       case "websocket.exchange":
         return this.websocket.exchange(params);
       case "mqtt.publish":

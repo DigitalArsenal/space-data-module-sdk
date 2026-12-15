@@ -4,9 +4,16 @@
 // atomic.wait/notify waiters belong to the executor in this runtime revision.
 // It also serves the typed hostcall bridge (space_data_module_host.call /
 // response_len / read_response) of a module that imports it, single-threaded
-// or not: the parity orchestrator stages the $PIV answers (plugin.getConfig ->
-// the case's ModuleConfig, every other operation STATUS FAILED "unsupported"),
-// encoded by the SDK's own encoder, and this runner replays them.
+// or not, in one of two ways:
+//   - replay: the parity orchestrator stages the $PIV answers (plugin.getConfig
+//     -> the case's ModuleConfig, every other operation STATUS FAILED
+//     "unsupported"), encoded by the SDK's own encoder, and this runner replays
+//     them (--sdm-hostcall-config / --sdm-hostcall-unsupported);
+//   - relay (--sdm-hostcall-fd N): each call goes to the SDK JS host on stream
+//     fd N as [u32 op length][u32 payload length][op][payload] (little-endian)
+//     and its $PIV answer comes back as [u32 length][answer]. The calling guest
+//     thread blocks until the host answers, async operations included; calls
+//     from several guest threads take turns on the one stream.
 #define _POSIX_C_SOURCE 200809L
 #include <wasmedge/wasmedge.h>
 #include <pthread.h>
@@ -16,6 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
+#include <unistd.h>
 
 #define MAX_WORKERS 32
 
@@ -44,6 +53,10 @@ typedef struct {
 // The staged answers; each thread reads back the answer to its own last call.
 static Bytes hostcall_config, hostcall_unsupported;
 static _Thread_local const Bytes *hostcall_response;
+// The relay: the host's stream, one call at a time, and each thread's own last answer.
+static int hostcall_fd = -1;
+static pthread_mutex_t hostcall_relay_mutex = PTHREAD_MUTEX_INITIALIZER;
+static _Thread_local Bytes hostcall_relayed;
 
 static WasmEdge_String name(const char *s) {
   return WasmEdge_StringWrap(s, (uint32_t)strlen(s));
@@ -178,7 +191,60 @@ static Bytes read_answer(const char *path) {
   return bytes;
 }
 
-// call(op_ptr, op_len, payload_ptr, payload_len) -> status: the answer is chosen by the operation name.
+static bool write_all(int fd, const uint8_t *bytes, size_t size) {
+  while (size) {
+    ssize_t n = write(fd, bytes, size);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    bytes += n;
+    size -= (size_t)n;
+  }
+  return true;
+}
+
+static bool read_all(int fd, uint8_t *bytes, size_t size) {
+  while (size) {
+    ssize_t n = read(fd, bytes, size);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    bytes += n;
+    size -= (size_t)n;
+  }
+  return true;
+}
+
+static void put_u32(uint8_t *at, uint32_t value) {
+  for (int i = 0; i < 4; ++i) at[i] = (uint8_t)(value >> (8 * i));
+}
+
+static uint32_t get_u32(const uint8_t *at) {
+  return (uint32_t)at[0] | ((uint32_t)at[1] << 8) | ((uint32_t)at[2] << 16) | ((uint32_t)at[3] << 24);
+}
+
+// The relay's round trip for one call; a broken stream ends the run (the host is gone).
+static void relay_call(const uint8_t *op, uint32_t op_len, const uint8_t *payload, uint32_t payload_len) {
+  uint8_t header[8];
+  put_u32(header, op_len);
+  put_u32(header + 4, payload_len);
+  pthread_mutex_lock(&hostcall_relay_mutex);
+  bool ok = write_all(hostcall_fd, header, 8) && (!op_len || write_all(hostcall_fd, op, op_len)) &&
+            (!payload_len || write_all(hostcall_fd, payload, payload_len)) && read_all(hostcall_fd, header, 4);
+  uint32_t size = ok ? get_u32(header) : 0;
+  uint8_t *answer = ok && size ? malloc(size) : NULL;
+  ok = ok && (!size || (answer && read_all(hostcall_fd, answer, size)));
+  pthread_mutex_unlock(&hostcall_relay_mutex);
+  if (!ok) {
+    fprintf(stderr, "hostcall relay: the host stream on fd %d broke\n", hostcall_fd);
+    exit(2);
+  }
+  free(hostcall_relayed.data);
+  hostcall_relayed.data = answer;
+  hostcall_relayed.size = size;
+  hostcall_response = &hostcall_relayed;
+}
+
+// call(op_ptr, op_len, payload_ptr, payload_len) -> status: relayed to the host, or a staged answer chosen by the
+// operation name.
 static WasmEdge_Result hostcall_call(void *data,
     const WasmEdge_CallingFrameContext *frame, const WasmEdge_Value *in,
     WasmEdge_Value *out) {
@@ -188,6 +254,15 @@ static WasmEdge_Result hostcall_call(void *data,
   uint32_t op_ptr = (uint32_t)WasmEdge_ValueGetI32(in[0]);
   uint32_t op_len = (uint32_t)WasmEdge_ValueGetI32(in[1]);
   const uint8_t *op = memory && op_len ? WasmEdge_MemoryInstanceGetPointerConst(memory, op_ptr, op_len) : NULL;
+  if (hostcall_fd >= 0) {
+    uint32_t payload_ptr = (uint32_t)WasmEdge_ValueGetI32(in[2]);
+    uint32_t payload_len = (uint32_t)WasmEdge_ValueGetI32(in[3]);
+    const uint8_t *payload = memory && payload_len ? WasmEdge_MemoryInstanceGetPointerConst(memory, payload_ptr, payload_len) : NULL;
+    if ((op_len && !op) || (payload_len && !payload)) return WasmEdge_Result_Fail;  // out of bounds traps, as in the JS bridge
+    relay_call(op, op_len, payload, payload_len);
+    out[0] = WasmEdge_ValueGenI32(0);
+    return WasmEdge_Result_Success;
+  }
   bool config = op && op_len == sizeof(config_op) - 1 && memcmp(op, config_op, op_len) == 0;
   hostcall_response = config ? &hostcall_config : &hostcall_unsupported;
   out[0] = WasmEdge_ValueGenI32(0);
@@ -262,12 +337,14 @@ static WasmEdge_ModuleInstanceContext *hostcall_import(Threads *g,
   }
   free(imports);
   if (!bridged) return NULL;
-  if (!config_path || !unsupported_path) {
-    fprintf(stderr, "module imports space_data_module_host: pass --sdm-hostcall-config and --sdm-hostcall-unsupported\n");
+  if (hostcall_fd < 0 && (!config_path || !unsupported_path)) {
+    fprintf(stderr, "module imports space_data_module_host: pass --sdm-hostcall-fd, or --sdm-hostcall-config and --sdm-hostcall-unsupported\n");
     exit(2);
   }
-  hostcall_config = read_answer(config_path);
-  hostcall_unsupported = read_answer(unsupported_path);
+  if (hostcall_fd < 0) {
+    hostcall_config = read_answer(config_path);
+    hostcall_unsupported = read_answer(unsupported_path);
+  }
   WasmEdge_ModuleInstanceContext *host = WasmEdge_ModuleInstanceCreate(name("space_data_module_host"));
   if (!host) exit(1);
   add_host_function(host, "call", 4, hostcall_call);
@@ -372,6 +449,10 @@ int main(int argc, char **argv) {
       hostcall_unsupported_path = argv[++first];
       continue;
     }
+    if (strcmp(argv[first], "--sdm-hostcall-fd") == 0 && first + 1 < argc) {
+      hostcall_fd = atoi(argv[++first]);
+      continue;
+    }
     if (strcmp(argv[first], "--env") == 0 && first + 1 < argc) {
       envs[env_count++] = argv[++first];
       continue;
@@ -379,7 +460,7 @@ int main(int argc, char **argv) {
     break;
   }
   if (first >= argc || argv[first][0] == '-') {
-    fprintf(stderr, "usage: %s [--sdm-direct] [--sdm-hostcall-config FILE --sdm-hostcall-unsupported FILE] [--env NAME=VALUE] module.wasm [args...]\n", argv[0]);
+    fprintf(stderr, "usage: %s [--sdm-direct] [--sdm-hostcall-fd N | --sdm-hostcall-config FILE --sdm-hostcall-unsupported FILE] [--env NAME=VALUE] module.wasm [args...]\n", argv[0]);
     free(envs);
     return 2;
   }

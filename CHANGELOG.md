@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.21.0
+
+### http.request_batch: parallel bounded upstream fetches (stack #2391)
+
+A data proxy's page that needs N upstream files fetched them one `http.request` at a time: a Skydex page of
+25 findings waited for 25 round trips in turn.
+
+- **`http.request_batch`** (`HOST_OPERATIONS`, capability `http`), additive: list `requests` of `HttpParams`
+  and raw `url` / `headers` / `body` as N size-prefixed frames each in; list `responses` of the new aligned
+  `HttpBatchResult` (`STATUS`, `RETRIEVED_MS`, `ERROR_CODE`) and raw `url` / `headers` / `body` / `error`
+  frames out, in request order. The host starts the requests in request order, at most `httpBatchConcurrency`
+  at a time (default 8), each `TIMEOUT_MS` from its own start. A failed request is answered in place with
+  its error code (`timeout`, `too-large`, `not-authorized`, `invalid-params`, `failed`). The NodeHost and the
+  BrowserHost serve it (`src/host/httpBatch.js`); an `http.request` that times out is now the `timeout`
+  error code, not `failed`.
+- **`space_data_module_http.hpp`** (`sdm_http::fetch`): HttpRequest frames in, HttpResponse frames out, in
+  request order, `CONTEXT` echoed. It makes one `http.request_batch` call when there are two or more requests
+  and the host lists the operation (`sdm_piv::host_serves`, `host.listOperations`); otherwise one
+  `http.request` each. It builds every `HttpResponse` itself, so the bytes are the same either way and on
+  every host. A failure is `STATUS` 0 and `ERROR` `<code>: <message>`.
+- **The WasmEdge runner relays typed hostcalls** to a live host (`--sdm-hostcall-fd`; `loadModule({
+  serveHostcalls: true, host | hostcallDispatch })`). Before this it only replayed staged answers, so
+  WasmEdge could not run a module whose hostcalls need a real host.
+- **SAB hostcall answers of any size.** The browser worker's hostcall channel sends an answer larger than its
+  buffer (4 MiB by default) in chunks; such an answer used to be refused. Without this, a batch of large
+  bodies would have diverged between the browser and WasmEdge.
+- `scripts/e2e/http-request-batch.mjs` (`npm run e2e:http-request-batch`) compiles one fetch module and runs it
+  against a fake upstream whose answers finish out of order. The run covers browser and WasmEdge, threads 1 and
+  4, batched and sequential fallback, with a 503, a timeout and a 5 MiB body in the batch. It checks:
+  - the responses come back in request order;
+  - the bound is honoured: 4 requests in flight at the peak when batched, 1 when sequential;
+  - every run's bytes are identical;
+  - the batched wall time is below the sequential one.
+
+### data_proxy validators and cache policy (stack #2446)
+
+- **If-None-Match compares weakly.** Cloudflare weakens a strong ETag when it compresses an answer, so a
+  revalidation sent `W/"x"` and never got its 304. `sdm::proxy::queryFromHttp` now gives the `$QRP` `ETAG`
+  through `sdm::proxy::ifNoneMatch`: `*`, or the field's entity-tags with `W/` dropped, joined by `", "`. A
+  member that is not an entity-tag is left out. `foundation/http-respond` 0.5.0 compares the same way
+  (space-data-network-modules #378).
+- **The page ETag is weak.** The new `sdm::proxy::pageEtag(bytes, size)` gives `W/"<sha256>"`. A page's
+  `$QRP` header carries `AS_OF_MS` and `GENERATED_AT_MS`, which move with every fetch while the records do not.
+  A strong ETag promises identical bytes (RFC 9110 8.8.1). Covering every byte would mean a page never
+  revalidates; dropping the timestamps would lose the page's provenance. The template uses `pageEtag`.
+- **Refusals and errors state their Cache-Control.** `foundation/http-respond` 0.5.0 sets `max-age=60` on
+  400, 404, 405, 406, 410 and 414, and `no-store` on every other error. A Skydex 400 had carried the source's
+  `public, max-age=3600, stale-if-error=86400`, and a 502 could have displaced a good cached page. Pages and
+  304s keep the node's source policy.
+- The template E2E checks the weak, list and `*` If-None-Match forms in `plan_request`. It runs
+  `foundation/http-respond`'s own `module.wasm` on the module's outputs, browser == WasmEdge: a 200 page,
+  three 304s and each Cache-Control. `scripts/e2e/data-proxy-template.mjs` supplies the responder from the
+  modules repository's main.
+
 ## 0.20.0
 
 ### TimerTick INTERVAL_MS: a data proxy states the cadence the node runs it at (stack #2426)

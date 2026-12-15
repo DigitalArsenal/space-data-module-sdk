@@ -633,9 +633,9 @@ int emitDecision(const QRPT& decision) {
 }
 
 // The page: a $QRP header (KIND Page) and RECORD_COUNT size-prefixed $SPW in date order, after CURSOR, at
-// most LIMIT; NEXT_CURSOR is the last date served when more remain. ETAG is the SHA-256 of the records;
-// AS_OF_MS and GENERATED_AT_MS are the upstream answer's RETRIEVED_MS. An upstream failure is a $QRP Error
-// (HTTP 502) on "decision" and no page.
+// most LIMIT; NEXT_CURSOR is the last date served when more remain. ETAG is weak, the SHA-256 of the records
+// (sdm::proxy::pageEtag): AS_OF_MS and GENERATED_AT_MS are the upstream answer's RETRIEVED_MS and move with every
+// fetch while the records do not. An upstream failure is a $QRP Error (HTTP 502) on "decision" and no page.
 int translatePage() {
   Inputs in;
   const char* const ports[2] = {"response", nullptr};
@@ -696,7 +696,7 @@ int translatePage() {
   header.SCANNED = days.size();
   header.AS_OF_MS = static_cast<int64_t>(response->RETRIEVED_MS());
   header.GENERATED_AT_MS = header.AS_OF_MS;
-  header.ETAG = "\"" + sdm::sha256_hex(records.data(), records.size()) + "\"";
+  header.ETAG = sdm::proxy::pageEtag(records.data(), records.size());
   std::vector<uint8_t> page;
   appendRecord<QRP>(page, header, QRPIdentifier());
   page.insert(page.end(), records.begin(), records.end());

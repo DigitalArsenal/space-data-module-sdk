@@ -25,6 +25,12 @@
  *
  * Payloads cross the channel as hostcall value envelopes (hostcallWire.js),
  * so binary leaves (Uint8Array) survive without base64/JSON round-trips.
+ *
+ * An answer larger than the buffer crosses in chunks: each DONE carries the
+ * answer's total length beside the chunk's, and the worker asks for the next
+ * chunk (postRequest({continuation: true})) until it holds every byte. The
+ * buffer size bounds memory per round trip, never what an operation may
+ * answer, so a browser guest reads exactly what a WasmEdge guest reads.
  */
 
 import {
@@ -36,7 +42,8 @@ import {
 const SLOT_STATE = 0;
 const SLOT_STATUS = 1;
 const SLOT_LENGTH = 2;
-const HEADER_INT32S = 4; // one reserved slot keeps the data region 16-byte aligned
+const SLOT_TOTAL = 3; // the whole answer's length; > SLOT_LENGTH while chunks remain
+const HEADER_INT32S = 4; // keeps the data region 16-byte aligned
 
 const STATE_IDLE = 0;
 const STATE_PENDING = 1;
@@ -112,9 +119,10 @@ export function createSabHostcallClientDispatch(options = {}) {
   const header = new Int32Array(options.buffer, 0, HEADER_INT32S);
   const capacity = options.buffer.byteLength - SAB_HOSTCALL_DATA_OFFSET;
 
-  return function sabHostcallDispatch(operation, params = null) {
+  // One round trip: post, wait for DONE, return the chunk's bytes (copied) and the answer's total length.
+  function roundTrip(operation, request) {
     Atomics.store(header, SLOT_STATE, STATE_PENDING);
-    postRequest({ operation, params });
+    postRequest(request);
     const outcome = Atomics.wait(header, SLOT_STATE, STATE_PENDING, timeoutMs);
     if (outcome === "timed-out") {
       Atomics.store(header, SLOT_STATE, STATE_IDLE);
@@ -122,18 +130,36 @@ export function createSabHostcallClientDispatch(options = {}) {
         `Hostcall "${operation}" timed out after ${timeoutMs}ms waiting for the controlling thread.`,
       );
     }
-    const status = Atomics.load(header, SLOT_STATUS);
     const length = Atomics.load(header, SLOT_LENGTH);
-    if (length < 0 || length > capacity) {
+    const total = Atomics.load(header, SLOT_TOTAL);
+    if (length < 0 || length > capacity || total < length) {
       Atomics.store(header, SLOT_STATE, STATE_IDLE);
       throw new RangeError(
-        `Hostcall "${operation}" response length ${length} exceeds channel capacity ${capacity}.`,
+        `Hostcall "${operation}" response chunk ${length} of ${total} bytes does not fit channel capacity ${capacity}.`,
       );
     }
-    // Copy out of the SAB before decoding — decode keeps subarray views.
-    const bytes = new Uint8Array(length);
-    bytes.set(new Uint8Array(options.buffer, SAB_HOSTCALL_DATA_OFFSET, length));
+    const status = Atomics.load(header, SLOT_STATUS);
+    const chunk = new Uint8Array(options.buffer, SAB_HOSTCALL_DATA_OFFSET, length).slice();
     Atomics.store(header, SLOT_STATE, STATE_IDLE);
+    return { chunk, total, status };
+  }
+
+  return function sabHostcallDispatch(operation, params = null) {
+    const first = roundTrip(operation, { operation, params });
+    const status = first.status;
+    let bytes = first.chunk;
+    if (first.total > first.chunk.length) {
+      bytes = new Uint8Array(first.total);
+      bytes.set(first.chunk, 0);
+      for (let received = first.chunk.length; received < first.total;) {
+        const { chunk } = roundTrip(operation, { continuation: true });
+        if (chunk.length === 0 || received + chunk.length > first.total) {
+          throw new RangeError(`Hostcall "${operation}" response continuation broke off at ${received} of ${first.total} bytes.`);
+        }
+        bytes.set(chunk, received);
+        received += chunk.length;
+      }
+    }
     const value = decodeHostcallValueEnvelope(bytes);
     if (status !== SAB_HOSTCALL_STATUS_OK) {
       const error = new Error(
@@ -164,15 +190,30 @@ export function createSabHostcallServer(options = {}) {
   const capacity = options.buffer.byteLength - SAB_HOSTCALL_DATA_OFFSET;
   const data = new Uint8Array(options.buffer, SAB_HOSTCALL_DATA_OFFSET, capacity);
 
-  function complete(status, bytes) {
-    data.set(bytes, 0);
+  // The rest of an answer larger than the buffer, sent a chunk per continuation request.
+  let remaining = null;
+  function sendChunk() {
+    const { status, bytes, offset } = remaining;
+    const length = Math.min(capacity, bytes.length - offset);
+    data.set(bytes.subarray(offset, offset + length), 0);
+    remaining = offset + length < bytes.length ? { status, bytes, offset: offset + length } : null;
     Atomics.store(header, SLOT_STATUS, status);
-    Atomics.store(header, SLOT_LENGTH, bytes.length);
+    Atomics.store(header, SLOT_LENGTH, length);
+    Atomics.store(header, SLOT_TOTAL, bytes.length);
     Atomics.store(header, SLOT_STATE, STATE_DONE);
     Atomics.notify(header, SLOT_STATE);
   }
+  function complete(status, bytes) {
+    remaining = { status, bytes, offset: 0 };
+    sendChunk();
+  }
 
   async function handleRequest(request = {}) {
+    if (request.continuation) {
+      if (remaining) sendChunk();
+      else complete(SAB_HOSTCALL_STATUS_ERROR, encodeHostcallValueEnvelope(serializeChannelError(new RangeError("no hostcall answer is pending"), null)));
+      return;
+    }
     const operation = request.operation;
     let status = SAB_HOSTCALL_STATUS_OK;
     let value;
@@ -189,18 +230,6 @@ export function createSabHostcallServer(options = {}) {
     } catch (error) {
       status = SAB_HOSTCALL_STATUS_ERROR;
       bytes = encodeHostcallValueEnvelope(serializeChannelError(error, operation));
-    }
-    if (bytes.length > capacity) {
-      status = SAB_HOSTCALL_STATUS_ERROR;
-      bytes = encodeHostcallValueEnvelope(
-        serializeChannelError(
-          new RangeError(
-            `Hostcall response (${bytes.length} bytes) exceeds the channel capacity (${capacity} bytes); ` +
-              "raise maxHostcallResponseBytes on the worker harness.",
-          ),
-          operation,
-        ),
-      );
     }
     complete(status, bytes);
   }

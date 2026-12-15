@@ -17,7 +17,11 @@
  *      the request grammar: the SDK's canonical encoder (space-data-module-sdk/proxy) in, the module's $QRP out;
  *   5. the proxy flow's route: api.basePath + each route path is /api/v1/source/<SOURCE_ID>/records, the
  *      SOURCE_ID describe emits; and validators: the upstream request carries only the module's headers, and
- *      a second identical request plans the same upstream request and still returns the same records.
+ *      a second identical request plans the same upstream request and still returns the same records;
+ *   6. the answers the flow's foundation/http-respond gives these outputs (its module.wasm from
+ *      SDM_HTTP_RESPOND_WASM, else ../../foundation/http-respond in the modules repository), browser ==
+ *      WasmEdge: the page's weak ETAG revalidates (304) from W/"<sha256>", "<sha256>" in a list and "*"; a
+ *      refusal is max-age=60 and an upstream failure no-store (stack #2446).
  *
  *   node tests/__MODULE_NAME__.e2e.mjs
  */
@@ -31,7 +35,7 @@ import { fileURLToPath } from "node:url";
 import * as flatbuffers from "flatbuffers";
 import { SDK_TEST_SIGNER_PUBLIC_KEY_HEX, verifyModuleArtifact } from "space-data-module-sdk/bundle";
 import { validateArtifactWithStandards } from "space-data-module-sdk/compliance";
-import { encodeHttpRequest as encodeHtq } from "space-data-module-sdk/http";
+import { decodeHttpResponse as decodeHtr, encodeHttpRequest as encodeHtq } from "space-data-module-sdk/http";
 import { decodePluginInvokeResponse } from "space-data-module-sdk/invoke";
 import { encodeProxyQuery, proxyRecordsPath } from "space-data-module-sdk/proxy";
 import { decodeHttpRequest, encodeHttpResponse, encodeModuleConfig, encodeTimerTick } from "space-data-module-sdk/runtime-contracts";
@@ -49,6 +53,7 @@ const provenance = JSON.parse(await fs.readFile(path.join(root, "dist", "build-p
 const probeFlow = JSON.parse(await fs.readFile(path.join(root, "flows", "__MODULE_NAME__-probe.flow.json"), "utf8"));
 const proxyFlow = JSON.parse(await fs.readFile(path.join(root, "flows", "__MODULE_NAME__-proxy.flow.json"), "utf8"));
 const artifact = new Uint8Array(await fs.readFile(wasmPath));
+const respondWasmPath = process.env.SDM_HTTP_RESPOND_WASM ?? path.join(root, "..", "..", "foundation", "http-respond", "dist", "isomorphic", "module.wasm");
 const lanes = (process.env.SDM_PARITY_LANES ?? "browser,wasmedge").split(",").map((lane) => lane.trim());
 const spwVersion = /^\/\/ Version: (\S+)$/m.exec(await fs.readFile(path.join(standardsRoot, "schema/SPW/main.fbs"), "utf8"))[1];
 
@@ -98,6 +103,13 @@ const round1 = [
   { id: "probe", expect: "ok", request: { methodId: "probe_requests", inputs: [tick] } },
   { id: "plan-get", expect: "ok", request: { methodId: "plan_request",
     inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "\"client-validator\"" } })] } },
+  // If-None-Match compares weakly: W/ dropped, a list kept in order (a member that is no entity-tag left out), "*".
+  { id: "plan-get-weak", expect: "ok", request: { methodId: "plan_request",
+    inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "W/\"client-validator\"" } })] } },
+  { id: "plan-get-list", expect: "ok", request: { methodId: "plan_request",
+    inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": " W/\"stale\", junk,\"client-validator\" " } })] } },
+  { id: "plan-get-star", expect: "ok", request: { methodId: "plan_request",
+    inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "*" } })] } },
   // The same request again: validators are the module's, so it plans the same upstream request.
   { id: "plan-get-again", expect: "ok", request: { methodId: "plan_request",
     inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "\"client-validator\"" } })] } },
@@ -122,7 +134,7 @@ const round1 = [
 ];
 
 let stage = "artifact";
-async function parity(name, cases) {
+async function parity(name, cases, modulePath = wasmPath) {
   const plan = await normalizeParityFixture({ name, threadCounts: [1, 4], cases });
   const stdout = {};
   const laneRunners = Object.fromEntries(lanes.map((lane) => [lane, async (context) => {
@@ -130,7 +142,7 @@ async function parity(name, cases) {
     for (const run of runs) stdout[`${lane}/${run.caseId}/${run.threadCount}`] = run.stdout;
     return runs;
   }]));
-  const result = await runParityHarness({ wasmPath, plan, lanes, laneRunners, timeoutMs: 240_000 });
+  const result = await runParityHarness({ wasmPath: modulePath, plan, lanes, laneRunners, timeoutMs: 240_000 });
   assert.equal(result.ok, true, JSON.stringify(result.failures, null, 2));
   for (const run of result.runs) assert.equal(run.exitClass, cases.find((c) => c.id === run.caseId).expect, `${run.lane}/${run.caseId}`);
   console.log(`PASS parity ${name}: ${lanes.join(" == ")} at threads 1,4: ${result.runs.length} runs, ${result.comparisons} comparisons, ` +
@@ -236,6 +248,9 @@ try {
   const planned = {};
   for (const [caseId, want] of [
     ["plan-get", { SCHEMA_NAME: "SPW", FROM: day(12), TO: 0, LIMIT: 2, CURSOR: null, FILTERS: [], ETAG: "\"client-validator\"" }],
+    ["plan-get-weak", { SCHEMA_NAME: "SPW", FROM: day(12), TO: 0, LIMIT: 2, CURSOR: null, FILTERS: [], ETAG: "\"client-validator\"" }],
+    ["plan-get-list", { SCHEMA_NAME: "SPW", FROM: day(12), TO: 0, LIMIT: 2, CURSOR: null, FILTERS: [], ETAG: "\"stale\", \"client-validator\"" }],
+    ["plan-get-star", { SCHEMA_NAME: "SPW", FROM: day(12), TO: 0, LIMIT: 2, CURSOR: null, FILTERS: [], ETAG: "*" }],
     ["plan-get-filter", { SCHEMA_NAME: "SPW", FROM: 0, TO: 0, LIMIT: 100, CURSOR: null, FILTERS: [["DATE", qrpFilterOp.In, "2026-12-12,2026-12-14"]], ETAG: null }],
     ["plan-post", { SCHEMA_NAME: "SPW", FROM: 0, TO: 0, LIMIT: 100, CURSOR: "2026-12-12", FILTERS: [], ETAG: null }],
     ["plan-query", { SCHEMA_NAME: "SPW", FROM: 0, TO: day(12), LIMIT: 100, CURSOR: null, FILTERS: [], ETAG: null }],
@@ -269,7 +284,8 @@ try {
     const error = unpackQrp(port("refusal"), false);
     assert.deepEqual([error.KIND, error.HTTP_STATUS, error.ERROR_CODE, error.MESSAGE], [qrpKind.Error, status, code, message], caseId);
   }
-  console.log("PASS plan_request: GET (encodeProxyQuery: FROM_EPOCH_MS, LIMIT, FILTERS In; If-None-Match -> ETAG), POST size-prefixed $QRP " +
+  console.log("PASS plan_request: GET (encodeProxyQuery: FROM_EPOCH_MS, LIMIT, FILTERS In; If-None-Match -> ETAG, W/ dropped: " +
+    "W/\"v\" -> \"v\", a list -> its entity-tags \", \"-joined, * -> *), POST size-prefixed $QRP " +
     "and a direct $QRP decode to the same request in its upstream CONTEXT; the upstream request carries only accept (no validator) " +
     "and a second identical GET plans identical upstream bytes; 8 refusals as $QRP Errors (400 x5, 404 x2, 405); " +
     "a foreign frame on translate is a guest-error on every lane");
@@ -321,7 +337,7 @@ try {
   ]) {
     const { decision, header, records, bytes } = recordsOf(caseId);
     assert.deepEqual(records.map((r) => r.DATE()), dates, caseId);
-    const etag = `"${createHash("sha256").update(Buffer.concat(bytes)).digest("hex")}"`;
+    const etag = `W/"${createHash("sha256").update(Buffer.concat(bytes)).digest("hex")}"`;
     assert.deepEqual([header.KIND, header.SCHEMA_NAME, header.FILE_IDENTIFIER, header.RECORD_COUNT, header.NEXT_CURSOR, header.ETAG, Number(header.AS_OF_MS), Number(header.STORED)],
       [qrpKind.Page, "SPW", "$SPW", dates.length, next, etag, retrievedMs, 0], caseId);
     assert.deepEqual([decision.KIND, decision.SCHEMA_NAME, decision.LIMIT], [qrpKind.Request, "SPW", header.LIMIT], caseId);
@@ -355,8 +371,56 @@ try {
   assert.deepEqual([notModifiedError.KIND, notModifiedError.HTTP_STATUS, notModifiedError.ERROR_CODE, notModifiedError.MESSAGE],
     [qrpKind.Error, 502, "upstream-failed", "source answered HTTP 304"]);
   console.log("PASS translate: $QRP page header + size-prefixed $SPW against the published GFZ rows (LIMIT 2 from 2026-12-12 with " +
-    "NEXT_CURSOR, FILTERS DATE In, CURSOR, TO_EPOCH_MS), ETAG = SHA-256 of the records, STORED 0; a second identical request " +
+    "NEXT_CURSOR, FILTERS DATE In, CURSOR, TO_EPOCH_MS), ETAG = W/\"SHA-256 of the records\", STORED 0; a second identical request " +
     "returns the same 2 records (decision and page byte-identical); upstream 404 and an empty upstream 304 -> $QRP Error 502, no page");
+
+  // What the flow's foundation/http-respond answers for these outputs: the client's If-None-Match reaches it as the
+  // decision's ETAG, in the form plan_request gives it (asserted above), here set to the page's own tag.
+  stage = "respond";
+  const page = recordsOf("translate-get");
+  const pageTag = page.header.ETAG;
+  const strongForm = pageTag.slice(2);
+  const decisionWith = (ETAG) => {
+    const decision = unpackQrp(out2("translate-get").port("decision"), false);
+    decision.ETAG = ETAG;
+    const builder = new flatbuffers.Builder(256);
+    QRP.finishQRPBuffer(builder, decision.pack(builder));
+    return builder.asUint8Array().slice();
+  };
+  const qrpType = type("QRP.fbs", "$QRP", "QRP");
+  const respond = (id, decision, withPage = true) => ({ id, expect: "ok", request: { methodId: "respond_query",
+    inputs: [frame("decision", qrpType, decision), ...(withPage ? [frame("page", qrpType, out2("translate-get").port("page"))] : [])] } });
+  const answers = {
+    "page": [200, pageTag, undefined],
+    "revalidate-weak": [304, pageTag, undefined],
+    "revalidate-list": [304, pageTag, undefined],
+    "revalidate-star": [304, pageTag, undefined],
+    "refuse-400": [400, undefined, "max-age=60"],
+    "refuse-404": [404, undefined, "max-age=60"],
+    "refuse-405": [405, undefined, "max-age=60"],
+    "upstream-502": [502, undefined, "no-store"],
+  };
+  const outR = await parity("__MODULE_NAME__ foundation/http-respond", [
+    respond("page", out2("translate-get").port("decision")),
+    respond("revalidate-weak", decisionWith(strongForm)),
+    respond("revalidate-list", decisionWith(`"stale", ${strongForm}`)),
+    respond("revalidate-star", decisionWith("*")),
+    respond("refuse-400", out1("refuse-parameter").port("refusal"), false),
+    respond("refuse-404", out1("refuse-schema").port("refusal"), false),
+    respond("refuse-405", out1("refuse-method").port("refusal"), false),
+    respond("upstream-502", failed.port("decision"), false),
+  ], respondWasmPath);
+  for (const [caseId, want] of Object.entries(answers)) {
+    const { decoded, port } = outR(caseId);
+    assert.deepEqual([decoded.statusCode, decoded.outputs.map((f) => f.portId)], [0, ["response"]], caseId);
+    const http = decodeHtr(port("response"));
+    const header = (name) => http.headers.find((h) => h.name === name)?.value;
+    assert.deepEqual([http.status, header("etag"), header("cache-control")], want, caseId);
+    if (caseId === "page") assert.deepEqual(Buffer.from(http.body), Buffer.from(out2("translate-get").port("page")), "the page stream verbatim");
+  }
+  console.log(`PASS respond: foundation/http-respond answers the page 200 with ETag ${pageTag.slice(0, 12)}...", 304 for the ` +
+    "client's W/ tag (\"<sha256>\" in the decision), a list holding it and *; 400 / 404 / 405 refusals Cache-Control max-age=60, " +
+    "the upstream failure 502 no-store");
   console.log("E2E PASS");
 } catch (error) {
   console.error(`E2E FAIL (${stage}): ${error.message}`);

@@ -1952,6 +1952,11 @@ export interface NodeHostHttpResponse<TBody = unknown> {
   body: TBody;
 }
 
+/** One http.request_batch item: the answer, or the failure in its place (stack #2391). */
+export type HttpBatchItem =
+  | { url: string; status: number; headers: Record<string, string>; body: Uint8Array; retrievedMs: number }
+  | { url: string; error: { code: string; message: string }; retrievedMs: number };
+
 export interface NodeHostFilesystemEntry {
   name: string;
   isFile: boolean;
@@ -2094,6 +2099,8 @@ export interface BrowserHostOptions {
   capabilityAdapters?: Record<string, HostServiceAdapter>;
   /** The module's config, served by plugin.getConfig (default {}). */
   config?: Record<string, unknown>;
+  /** http.request_batch: requests in flight at once (default 8). */
+  httpBatchConcurrency?: number;
 }
 
 export interface NodeHostOptions {
@@ -2158,6 +2165,8 @@ export interface NodeHostOptions {
   capabilityAdapters?: Record<string, HostServiceAdapter>;
   /** The module's config, served by plugin.getConfig (default {}). */
   config?: Record<string, unknown>;
+  /** http.request_batch: requests in flight at once (default 8). */
+  httpBatchConcurrency?: number;
 }
 
 export class HostCapabilityError extends Error {
@@ -2217,6 +2226,8 @@ export class NodeHost {
     request<TBody = unknown>(
       options: NodeHostHttpRequest,
     ): Promise<NodeHostHttpResponse<TBody>>;
+    /** At most httpBatchConcurrency requests in flight, started and answered in request order. */
+    requestBatch(params: { requests: NodeHostHttpRequest[] }): Promise<HttpBatchItem[]>;
   };
   websocket: {
     exchange<TBody = unknown>(options: {
@@ -2452,6 +2463,8 @@ export class BrowserHost {
   };
   http: {
     request<TBody = unknown>(options: NodeHostHttpRequest): Promise<NodeHostHttpResponse<TBody>>;
+    /** At most httpBatchConcurrency requests in flight, started and answered in request order. */
+    requestBatch(params: { requests: NodeHostHttpRequest[] }): Promise<HttpBatchItem[]>;
   };
   websocket: {
     exchange<TBody = unknown>(options: {
@@ -3719,6 +3732,12 @@ export function loadModule(options?: {
   metadata?: unknown;
   command?: string;
   cwd?: string;
+  /**
+   * WasmEdge: answer the module's typed hostcalls live, relayed from the runner to `hostcallDispatch`, else to
+   * an async dispatcher over `host` (stack #2391). Without it the runner answers only staged replies.
+   */
+  serveHostcalls?: boolean;
+  hostcallDispatch?: (operation: string, params: unknown) => unknown;
 }): Promise<BrowserModuleHarness | ModuleHarness>;
 export function inspectModule(source: Uint8Array | ArrayBuffer | WebAssembly.Module): Promise<{
   profile: string;

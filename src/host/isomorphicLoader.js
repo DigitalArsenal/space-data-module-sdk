@@ -36,6 +36,9 @@ import { WasiExitError } from "./wasiShim.js";
 import { invokeErrorFromCommandRun } from "../invoke/commandOutcome.js";
 import { normalizeWasmEdgeOutcome } from "../testing/wasmedgeOutput.js";
 
+/** The runner's hostcall relay stream (--sdm-hostcall-fd): the child's first extra stdio pipe. */
+const HOSTCALL_RELAY_FD = 3;
+
 /** The typed failure the WasmEdge command harness's runner answers for any operation but plugin.getConfig. */
 export const WASMEDGE_UNSUPPORTED_MESSAGE = "the WasmEdge command harness serves only plugin.getConfig";
 
@@ -120,12 +123,23 @@ async function createWasmEdgeCommandHarness(options = {}) {
     launchWasmPath = path.join(await ensureTempDir(), "module.wasm");
     await writeFile(launchWasmPath, loadableBytes);
   }
-  // The runner replays staged $PIV answers for the bridge, as on the parity
-  // lanes: plugin.getConfig answers the module's config (options.config, else
-  // the host's plugin.getConfig(), else {}), and every other operation answers
-  // a typed "unsupported" failure.
+  // The runner serves the bridge one of two ways. With options.serveHostcalls
+  // it relays every hostcall to this process, where options.hostcallDispatch
+  // (else options.host) answers it - async operations included - while the
+  // guest thread blocks. Otherwise it replays staged $PIV answers, as on the
+  // parity lanes: plugin.getConfig answers the module's config (options.config,
+  // else the host's plugin.getConfig(), else {}), and every other operation
+  // answers a typed "unsupported" failure.
   const hostcallArgs = [];
-  if (bridged) {
+  let relayDispatch = null;
+  if (bridged && options.serveHostcalls === true) {
+    if (typeof options.hostcallDispatch !== "function" && !options.host) {
+      throw new TypeError("serveHostcalls needs options.host or options.hostcallDispatch to answer the module's hostcalls.");
+    }
+    const { createAsyncHostDispatcher } = await import("./abi.js");
+    relayDispatch = typeof options.hostcallDispatch === "function" ? options.hostcallDispatch : createAsyncHostDispatcher(options.host);
+    hostcallArgs.push("--sdm-hostcall-fd", String(HOSTCALL_RELAY_FD));
+  } else if (bridged) {
     const [{ writeFile }, { encodeParityHostcallAnswers, PARITY_HOSTCALL_FILES }] = await Promise.all([
       import("node:fs/promises"),
       import("../testing/parityHostcalls.js"),
@@ -157,6 +171,9 @@ async function createWasmEdgeCommandHarness(options = {}) {
     wasmPath: launchWasmPath,
   };
 
+  const hostcallRelay = relayDispatch ? import("./hostcallRelay.js") : null;
+  if (hostcallRelay) await hostcallRelay;
+
   async function invokeRaw(requestBytes) {
     const normalizedRequest = toUint8Array(requestBytes);
     if (!normalizedRequest) {
@@ -169,8 +186,11 @@ async function createWasmEdgeCommandHarness(options = {}) {
       const child = spawn(launchPlan.command, launchPlan.args, {
         cwd: launchPlan.cwd,
         env: launchPlan.env,
-        stdio: ["pipe", "pipe", "pipe"],
+        stdio: relayDispatch ? ["pipe", "pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe"],
       });
+      if (relayDispatch) {
+        hostcallRelay.then(({ serveHostcallRelay }) => serveHostcallRelay(child.stdio[HOSTCALL_RELAY_FD], relayDispatch));
+      }
       const stdoutChunks = [];
       const stderrChunks = [];
 
@@ -265,6 +285,10 @@ async function createWasmEdgeCommandHarness(options = {}) {
  * @param {string} [options.surface] - "direct" or "command".
  * @param {Object} [options.config] - The module config plugin.getConfig answers
  *   on the WasmEdge leg (default: options.host's plugin.getConfig(), else {}).
+ * @param {boolean} [options.serveHostcalls] - WasmEdge leg: relay every
+ *   hostcall to options.hostcallDispatch / options.host in this process
+ *   (async operations such as http.request_batch included) instead of
+ *   replaying staged answers.
  * @param {Object} [options.runtimeHost] - Runtime host for row/region ops.
  * @returns {Promise<Object>} Harness with invoke(), readManifest(), destroy().
  */

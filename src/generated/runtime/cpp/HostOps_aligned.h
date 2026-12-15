@@ -405,6 +405,45 @@ namespace sdn {
 namespace runtime {
 namespace Aligned {
 
+struct HttpBatchResult {
+  uint8_t __presence[1];
+  int32_t STATUS;
+  uint64_t RETRIEVED_MS;
+  ::flatbuffers::aligned_runtime::AlignedString<16> ERROR_CODE;
+
+  bool has_ERROR_CODE() const {
+    return (__presence[0] & 1) != 0;
+  }
+  void set_has_ERROR_CODE(bool value) {
+    if (value) __presence[0] |= 1;
+    else __presence[0] &= ~1;
+  }
+
+  static HttpBatchResult* fromBytes(void* data) {
+    return reinterpret_cast<HttpBatchResult*>(data);
+  }
+  static const HttpBatchResult* fromBytes(const void* data) {
+    return reinterpret_cast<const HttpBatchResult*>(data);
+  }
+  void copyTo(void* dest) const { std::memcpy(dest, this, 40); }
+  void copyFrom(const HttpBatchResult& src) { std::memcpy(this, &src, 40); }
+};
+static_assert(sizeof(HttpBatchResult) == 40, "HttpBatchResult size mismatch");
+static_assert(alignof(HttpBatchResult) == 8, "HttpBatchResult alignment mismatch");
+static_assert(offsetof(HttpBatchResult, STATUS) == 4, "HttpBatchResult.STATUS offset mismatch");
+static_assert(offsetof(HttpBatchResult, RETRIEVED_MS) == 8, "HttpBatchResult.RETRIEVED_MS offset mismatch");
+static_assert(offsetof(HttpBatchResult, ERROR_CODE) == 16, "HttpBatchResult.ERROR_CODE offset mismatch");
+constexpr size_t HttpBatchResult_SIZE = 40;
+constexpr size_t HttpBatchResult_ALIGN = 8;
+
+}  // namespace Aligned
+}  // namespace runtime
+}  // namespace sdn
+
+namespace sdn {
+namespace runtime {
+namespace Aligned {
+
 struct StorageQueryParams {
   uint8_t __presence[1];
   ::flatbuffers::aligned_runtime::AlignedString<64> SCHEMA;
