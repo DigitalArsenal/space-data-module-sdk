@@ -178,7 +178,7 @@
 <p>Modules compile to <code>wasm32-wasip1-threads</code> (clang), per the isomorphic-pthreads law. <strong>Never <code>emcc -pthread</code></strong> — that emits the browser-only Web Worker + postMessage thread model and has no wasi thread-spawn contract, so it cannot thread under WasmEdge.</p>
 <p>Two thread models are legitimate, and both use that same toolchain:</p>
 <ul>
-<li><strong><code>emscripten-pthreads</code></strong> — despite the name, the real wasi-threads contract: the guest imports <code>wasi.thread-spawn</code> and exports <code>wasi_thread_start</code> over an imported shared memory. The post-link artifact guard fails the build if the emitted wasm does not actually carry shared memory and atomics.</li>
+<li><strong><code>wasi-threads</code></strong> (<code>emscripten-pthreads</code> is its deprecated alias through 0.22.x) — the real wasi-threads contract: the guest imports <code>wasi.thread-spawn</code> and exports <code>wasi_thread_start</code> over an imported shared memory. The post-link artifact guard fails the build if the emitted wasm does not actually carry shared memory and atomics.</li>
 <li><strong><code>wasi-sequential</code></strong> — the module provably never spawns a thread. Requires <code>manifest.sequentialJustification</code> with a <code>kind</code> and a substantive <code>detail</code>; a mirror guard fails the build if the artifact is not what was claimed.</li>
 </ul>
 <p><strong>A propagator is normally <code>wasi-sequential</code>, and that is the strong default.</strong> Propagation is embarrassingly parallel ACROSS entities and strictly sequential WITHIN one, and the sharding belongs to the host. A module that spawns its own pool contends with the pool already scheduling it.</p>

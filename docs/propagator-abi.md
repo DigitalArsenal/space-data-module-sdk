@@ -344,7 +344,7 @@ thread under WasmEdge.
 
 Two thread models are legitimate, and both use that same toolchain:
 
-- **`emscripten-pthreads`** — despite the name, the real wasi-threads contract:
+- **`wasi-threads`** (`emscripten-pthreads` is its deprecated alias through 0.22.x) — the real wasi-threads contract:
   the guest imports `wasi.thread-spawn` and exports `wasi_thread_start` over an
   imported shared memory. The post-link artifact guard fails the build if the
   emitted wasm does not actually carry shared memory and atomics.

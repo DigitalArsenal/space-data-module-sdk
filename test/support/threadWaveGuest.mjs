@@ -232,7 +232,7 @@ export function compileThreadWaveGuest() {
   return compileModuleFromSource({
     language: "c",
     sourceCode: THREAD_WAVE_SOURCE,
-    threadModel: "emscripten-pthreads",
+    threadModel: "wasi-threads",
     manifest: THREAD_WAVE_MANIFEST,
   });
 }

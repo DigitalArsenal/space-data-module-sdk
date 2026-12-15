@@ -322,7 +322,7 @@ int32_t plugin_propagate(double julian_date, uint32_t entity_index, OrbProStateV
 ///
 /// If your propagator genuinely needs its OWN internal parallelism (rare —
 /// most do not; the host pool is where batch parallelism belongs), declare
-/// `threadModel: "emscripten-pthreads"` instead. Be aware the SDK's
+/// `threadModel: "wasi-threads"` instead. Be aware the SDK's
 /// post-link artifact guard validates the EMITTED wasm, not the manifest's
 /// claim: the `-pthread` compiler flag alone does not satisfy it, because a
 /// static link drops the thread-spawn runtime unless your code actually

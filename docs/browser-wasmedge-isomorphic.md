@@ -31,7 +31,7 @@ capability and do not need browser loading from the same binary.
 
 ### Pthreads variant (shared-memory, isomorphic threading)
 
-When a module needs real guest threads (the `emscripten-pthreads` thread model,
+When a module needs real guest threads (the `wasi-threads` thread model,
 default for `["wasmedge"]`), the SDK compiles it through the **wasi-threads**
 toolchain (`clang --target=wasm32-wasip1-threads -pthread`), **not** Emscripten
 `-pthread` (which emits a browser-only Web-Worker build that cannot thread under
@@ -47,7 +47,7 @@ before shipping a threaded WasmEdge artifact.
 
 **Settled policy** (`module-sdk-target-forces-sab-coop-coep`, arbitrated
 2026-07-28, closed 2026-08-06): a host serving a module built through the
-`wasm32-wasip1-threads` toolchain — the `emscripten-pthreads` (real threading)
+`wasm32-wasip1-threads` toolchain — the `wasi-threads` (real threading)
 model **or** the `wasi-sequential` model — to a browser MUST serve that page
 cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin` +
 `Cross-Origin-Embedder-Policy: require-corp`, or the equivalent). There is no

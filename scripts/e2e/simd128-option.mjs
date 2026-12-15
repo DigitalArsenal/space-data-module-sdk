@@ -307,14 +307,14 @@ async function main() {
         ...options,
       });
     const sequential = (simd128) => ({ manifest: SEQUENTIAL_MANIFEST, threadModel: "wasi-sequential", ...(simd128 ? { simd128: true } : {}) });
-    const threaded = (simd128) => ({ manifest: THREADED_MANIFEST, threadModel: "emscripten-pthreads", defines: ["SDM_THREADED"], ...(simd128 ? { simd128: true } : {}) });
+    const threaded = (simd128) => ({ manifest: THREADED_MANIFEST, threadModel: "wasi-threads", defines: ["SDM_THREADED"], ...(simd128 ? { simd128: true } : {}) });
 
     // --- 1. the option: SIMD built, recorded, EH-free -----------------------------------------------------
     const simdSeq = await build(compileModuleFromSource, "simd-sequential", sequential(true));
     const simdMt = await build(compileModuleFromSource, "simd-threaded", threaded(true));
     const scalarSeq = await build(compileModuleFromSource, "scalar-sequential", sequential(false));
     const scalarMt = await build(compileModuleFromSource, "scalar-threaded", threaded(false));
-    for (const [label, result, model] of [["sequential", simdSeq, "wasi-sequential"], ["threaded", simdMt, "emscripten-pthreads"]]) {
+    for (const [label, result, model] of [["sequential", simdSeq, "wasi-sequential"], ["threaded", simdMt, "wasi-threads"]]) {
       assert.equal(result.threadModel, model);
       const record = result.simd128;
       assert.equal(record.requested, true, `${label}: the compile result does not record the request`);
@@ -353,10 +353,15 @@ async function main() {
       assert.deepEqual(current.warnings, [], `${label}: a module without SIMD carries a build warning`);
       // Both sides compile with no cache so the toolchain really runs.
       const now = await build(compileModuleFromSource, `unchanged-${label}`, { ...options, compileCache: false });
-      const before = await build(baseline.compileModuleFromSource, wasmName, { ...options, compileCache: false });
+      // The baseline SDK predates the "wasi-threads" name (0.22.0): it builds the same model under its old name.
+      const baselineOptions = options.threadModel === "wasi-threads" ? { ...options, threadModel: "emscripten-pthreads" } : options;
+      const before = await build(baseline.compileModuleFromSource, wasmName, { ...baselineOptions, compileCache: false });
       assert.equal(Buffer.compare(Buffer.from(now.wasmBytes), Buffer.from(before.wasmBytes)), 0, `${label}: module.wasm differs from SDK ${BASELINE_SDK.slice(0, 10)}`);
       assert.equal(Buffer.compare(Buffer.from(now.guestLink.objectBytes), Buffer.from(before.guestLink.objectBytes)), 0, `${label}: the guest-link object differs`);
-      assert.deepEqual({ ...now.guestLink, objectBytes: null }, { ...before.guestLink, objectBytes: null }, `${label}: the guest-link record differs`);
+      // The record is the baseline's, except that a threaded build now reports its model as "wasi-threads".
+      const renamed = (record) => ({ ...record, objectBytes: null, threadModel: record.threadModel === "emscripten-pthreads" ? "wasi-threads" : record.threadModel });
+      if (label === "threaded") assert.equal(now.guestLink.threadModel, "wasi-threads", "threaded: the guest-link record reports wasi-threads");
+      assert.deepEqual(renamed(now.guestLink), renamed(before.guestLink), `${label}: the guest-link record differs`);
       const { scan, features } = wasmSections(now.wasmBytes);
       assert.equal(scan.simd + scan.relaxedSimd, 0);
       assert.ok(!features.some((feature) => feature.name === "simd128"), `${label}: simd128 declared without the option`);
@@ -482,7 +487,7 @@ async function main() {
     // refused
     await assert.rejects(attempt(relaxed, { simd128: true }), /relaxed-SIMD[\s\S]*implementation-defined/, "relaxed-SIMD was not refused");
     await assert.rejects(attempt(relaxed, {}), /relaxed-SIMD/, "relaxed-SIMD without the option was not refused");
-    await assert.rejects(attempt(undeclaredSource, { simd128: true, threadModel: "single-thread" }), /simd128 requires threadModel "wasi-sequential" or "emscripten-pthreads"/);
+    await assert.rejects(attempt(undeclaredSource, { simd128: true, threadModel: "single-thread" }), /simd128 requires threadModel "wasi-sequential" or "wasi-threads"/);
     await assert.rejects(attempt(undeclaredSource, { simd128: "yes" }), /simd128 must be true or false/);
 
     // A function body the scanner cannot decode: its SIMD would go uncounted, so the artifact is refused.

@@ -12,7 +12,7 @@
  * plugin-manifest.json's `sequentialJustification`) — this module never
  * spawns a thread, which is the strong default for a propagator (sharding a
  * batch belongs to the HOST, not the module; see docs/propagator-abi.md
- * "Threading"). Both `wasi-sequential` and the threaded `emscripten-pthreads`
+ * "Threading"). Both `wasi-sequential` and the threaded `wasi-threads`
  * model compile through the SAME clang `wasm32-wasip1-threads` toolchain —
  * never `emcc -pthread`, which is browser-only and cannot thread under
  * WasmEdge — they differ only in which link-time contract the SDK's

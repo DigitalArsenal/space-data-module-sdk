@@ -219,7 +219,7 @@ test("the sequential guard rejects a real wasi-threads artifact", async (t) => {
       `static void *w(void *a){ (void)a; return 0; }\n` +
       `int go(void){ pthread_t t; pthread_create(&t,0,w,0); pthread_join(t,0); return 0; }\n`,
     language: "c",
-    threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+    threadModel: ModuleThreadModel.WASI_THREADS,
   });
   assert.throws(
     () => assertSequentialArtifact(threaded.wasmBytes, { source: "threaded fixture" }),

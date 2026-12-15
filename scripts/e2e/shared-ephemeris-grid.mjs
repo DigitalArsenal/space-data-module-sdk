@@ -979,7 +979,7 @@ async function main() {
       manifest: CONSUMER_A_MANIFEST,
       sourceCode: CONSUMER_A_SOURCE,
       language: "c",
-      threadModel: "emscripten-pthreads",
+      threadModel: "wasi-threads",
       outputPath: wasmAPath,
       compileCache: { dir: compileCacheDir },
     });
@@ -987,7 +987,7 @@ async function main() {
       manifest: CONSUMER_B_MANIFEST,
       sourceCode: CONSUMER_B_SOURCE,
       language: "c",
-      threadModel: "emscripten-pthreads",
+      threadModel: "wasi-threads",
       outputPath: wasmBPath,
       compileCache: { dir: compileCacheDir },
     });

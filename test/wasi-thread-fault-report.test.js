@@ -44,7 +44,7 @@ test("a trapping guest thread is reported on stderr while its joiner is blocked"
   skip: !wasiThreadsAvailable && "wasi-threads toolchain unavailable",
 }, async (t) => {
   const compilation = await compileModuleFromSource({
-    language: "c", sourceCode: source, threadModel: "emscripten-pthreads",
+    language: "c", sourceCode: source, threadModel: "wasi-threads",
     manifest: {
       pluginId: "com.digitalarsenal.test.thread-fault", name: "Thread fault", version: "0.1.0",
       pluginFamily: "analysis", runtimeTargets: ["browser", "wasmedge"], invokeSurfaces: ["direct"],

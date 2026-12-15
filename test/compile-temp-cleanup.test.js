@@ -346,7 +346,7 @@ test("sequential, concurrent and failing wasi-threads compiles return the compil
       manifest,
       sourceCode,
       language: "c++",
-      threadModel: ModuleThreadModel.EMSCRIPTEN_PTHREADS,
+      threadModel: ModuleThreadModel.WASI_THREADS,
     });
   const baseline = (await sdkEntries(isolatedTmpDir)).compileDirs.length;
 

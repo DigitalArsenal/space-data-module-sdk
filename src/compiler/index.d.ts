@@ -80,7 +80,7 @@ export function assertSequentialArtifact(
   wasmBytes: WasmBytes,
   options?: { source?: string; target?: string },
 ): WasmThreadFeatures;
-/** Throws when an assembled emscripten-pthreads final-link argument list lost a mandated flag. */
+/** Throws when an assembled wasi-threads final-link argument list lost a mandated flag. */
 export function assertPthreadFlagsPresent(args: string[], context?: { threadModel?: string }): void;
 /** Throws when an assembled wasi-sequential final-link argument list carries a thread-memory flag. */
 export function assertSequentialFlagsAbsent(args: string[], context?: { threadModel?: string }): string[];

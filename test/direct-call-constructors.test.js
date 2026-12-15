@@ -126,7 +126,7 @@ async function compileFixture(t, threaded) {
   const compilation = await compileModuleFromSource({
     language: "c++",
     sourceCode: threaded ? threadedSource : sequentialSource,
-    threadModel: threaded ? "emscripten-pthreads" : "wasi-sequential",
+    threadModel: threaded ? "wasi-threads" : "wasi-sequential",
     manifest: manifest(threaded),
   });
   t.after(() => cleanupCompilation(compilation));

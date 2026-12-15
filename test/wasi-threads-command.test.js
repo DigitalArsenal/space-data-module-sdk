@@ -85,7 +85,7 @@ function fixtureManifest(invokeSurfaces) {
 
 test("SDK pthread command delivers real stdin once, joins workers, and matches native WasmEdge", async (t) => {
   const compilation = await compileModuleFromSource({
-    language: "c", sourceCode: source, threadModel: "emscripten-pthreads",
+    language: "c", sourceCode: source, threadModel: "wasi-threads",
     manifest: fixtureManifest(["direct", "command"]),
   });
   t.after(() => cleanupCompilation(compilation));
@@ -195,7 +195,7 @@ test("SDK pthread command delivers real stdin once, joins workers, and matches n
 
 test("pthread reactors without _start auto-select the direct surface in every lane", async (t) => {
   const compilation = await compileModuleFromSource({
-    language: "c", sourceCode: source, threadModel: "emscripten-pthreads",
+    language: "c", sourceCode: source, threadModel: "wasi-threads",
     manifest: fixtureManifest(["direct"]),
   });
   t.after(() => cleanupCompilation(compilation));
