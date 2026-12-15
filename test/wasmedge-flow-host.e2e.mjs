@@ -344,6 +344,7 @@ extern "C" int stage_two(void) { return run_stage("out", 2, 100); }
     };
 
     v8LinkedHost.enqueueTriggerFrame(0, frame);
+    assert.equal(v8LinkedHost.getIngressState(0).queuedFrames, 1, "a queued trigger frame counts until a node takes it");
     const v8Drain = await v8LinkedHost.drain({
       "test.wasmedge.sink:collect": ({ frames }) => {
         v8Outputs.push(...frames);
@@ -376,6 +377,10 @@ extern "C" int stage_two(void) { return run_stage("out", 2, 100); }
       collectHostSnapshot(v8LinkedHost),
       "linked-direct node/ingress/routing state must match V8",
     );
+    // Stack #2458: the trigger's frame was consumed, so its ingress queued_frames is back to 0 on both hosts (the SDN
+    // host warns "left N unconsumed ingress frame(s)" and resets the instance when it is not).
+    assert.equal(weLinkedHost.getIngressState(0).queuedFrames, 0, "WasmEdge: ingress queued_frames 0 after the run");
+    assert.equal(v8LinkedHost.getIngressState(0).queuedFrames, 0, "V8: ingress queued_frames 0 after the run");
   }
 
   // Verify resetState() and zero memory growth across repeated invocations
@@ -721,6 +726,34 @@ extern "C" int transform(void) {
   );
   assert.deepEqual(weHostcalls, v8Hostcalls);
   assert.equal(weHostcalls.length, 3);
+
+  // Stack #2458: ingress queued_frames counts a trigger's frames until a node takes them. Every frame of triggers 0
+  // and 1 was consumed: 0 on both hosts. A frame that cannot run (iso-a's optional config without its required
+  // request) stays counted, the same on both, until resetState.
+  const ingressQueued = (host) => collectHostSnapshot(host).ingresses.map((s) => s.queuedFrames);
+  assert.deepEqual(ingressQueued(weMixedHost), [0, 0, 0], "WasmEdge: every consumed trigger frame leaves queued_frames 0");
+  assert.deepEqual(ingressQueued(v8MixedHost), [0, 0, 0], "V8: every consumed trigger frame leaves queued_frames 0");
+  const stalledConfig = {
+    portId: "config",
+    bytes: encodeAtm(9, 9999),
+    typeRef: { ...ATM_IDENTITY, wireFormat: "flatbuffer" },
+    frameId: 600n,
+  };
+  for (const host of [v8MixedHost, weMixedHost]) {
+    host.enqueueTriggerFrame(2, stalledConfig);
+    await host.drain({
+      handlers: {
+        "test.wasmedge.sink-a:collect": () => ({ statusCode: 0 }),
+        "test.wasmedge.sink-b:collect": () => ({ statusCode: 0 }),
+      },
+    });
+  }
+  assert.deepEqual(ingressQueued(weMixedHost), [0, 0, 1], "WasmEdge: a frame no node could take stays counted");
+  assert.deepEqual(collectHostSnapshot(weMixedHost), collectHostSnapshot(v8MixedHost), "stalled residue state must match V8");
+  weMixedHost.resetState();
+  v8MixedHost.resetState();
+  assert.deepEqual(ingressQueued(weMixedHost), [0, 0, 0]);
+  assert.deepEqual(collectHostSnapshot(weMixedHost), collectHostSnapshot(v8MixedHost));
 
   // -------------------------------------------------------------------------
   // 5. Negative tamper rejections on native WasmEdge
