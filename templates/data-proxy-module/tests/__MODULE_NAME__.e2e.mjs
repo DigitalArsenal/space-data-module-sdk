@@ -64,8 +64,10 @@ const day = (d) => Date.UTC(2026, 11, d);
 // ---- frames ---------------------------------------------------------------------------------------------
 const type = (schemaName, fileIdentifier, rootTypeName) => ({ schemaName, fileIdentifier, rootTypeName, wireFormat: "flatbuffer" });
 const frame = (portId, typeRef, payload) => ({ portId, typeRef, payload });
-const tick = frame("tick", type("TimerTick.fbs", "TICK", "TimerTick"),
-  encodeTimerTick({ triggerId: "probe", scheduledMs: retrievedMs, firedMs: retrievedMs, sequence: 1 }));
+// The node runs the probe at INTERVAL_MS (here 60 s, not the flow's 3 h default): REFRESH_CADENCE_S states it.
+const timerTick = (intervalMs) => frame("tick", type("TimerTick.fbs", "TICK", "TimerTick"),
+  encodeTimerTick({ triggerId: "probe", scheduledMs: retrievedMs, firedMs: retrievedMs, sequence: 1, intervalMs }));
+const tick = timerTick(60_000);
 const config = (values) => frame("config", type("ModuleConfig.fbs", "MCFG", "ModuleConfig"), encodeModuleConfig(values));
 const htq = (request) => frame("http", type("HttpRequestAbi.fbs", "$HTQ", "HttpRequest"),
   encodeHtq({ path: proxyRecordsPath(sourceId), remote: "198.51.100.7:44321", ...request }));
@@ -91,6 +93,7 @@ assert.equal(filterQuery, "SCHEMA_NAME=SPW&FILTERS=DATE:In:2026-12-12%2C2026-12-
 
 const round1 = [
   { id: "describe", expect: "ok", request: { methodId: "describe", inputs: [tick] } },
+  { id: "describe-subsecond", expect: "ok", request: { methodId: "describe", inputs: [timerTick(1_500)] } },
   { id: "describe-config", expect: "ok", request: { methodId: "describe", inputs: [config({ source_url: since1932, timeout_ms: 60000 })] } },
   { id: "probe", expect: "ok", request: { methodId: "probe_requests", inputs: [tick] } },
   { id: "plan-get", expect: "ok", request: { methodId: "plan_request",
@@ -199,17 +202,23 @@ try {
     { id: dsr.SOURCE_ID, base: dsr.BASE_URL, license: dsr.LICENSE, kind: dsr.REVISION_KIND, status: dsr.STATUS, cadence: dsr.REFRESH_CADENCE_S,
       rate: dsr.RATE_LIMIT_PER_MIN, max: dsr.MAX_RECORDS_PER_RESPONSE, checked: Number(dsr.LAST_CHECKED_AT_MS),
       served: dsr.SERVED_TYPES.map((t) => [t.SCHEMA_CODE, t.SCHEMA_VERSION, t.HAS_UPSTREAM_RECORD_COUNT]) },
-    { id: sourceId, base: sourceUrl, license: "CC-BY-4.0", kind: 4, status: 0, cadence: 10800, rate: 30, max: 1000, checked: 0,
+    { id: sourceId, base: sourceUrl, license: "CC-BY-4.0", kind: 4, status: 0, cadence: 60, rate: 30, max: 1000, checked: 0,
       served: [["SPW", spwVersion, false]] });
-  assert.equal(probeFlow.triggers[0].defaultIntervalMs, dsr.REFRESH_CADENCE_S * 1000, "the probe timer runs at REFRESH_CADENCE_S");
-  assert.equal(unpackDsr(out1("describe-config").port("source")).BASE_URL, since1932);
+  // REFRESH_CADENCE_S is the cadence the node runs the probe at (the tick's INTERVAL_MS, rounded up to whole
+  // seconds), never the module's or the flow's default: 60 s here against the flow's 3 h; 1.5 s states 2;
+  // describe fired by no timer states 0, "not scheduled" (stack #2426).
+  assert.notEqual(probeFlow.triggers[0].defaultIntervalMs, 60_000, "the tick's interval differs from the flow default");
+  assert.equal(unpackDsr(out1("describe-subsecond").port("source")).REFRESH_CADENCE_S, 2);
+  const untimed = unpackDsr(out1("describe-config").port("source"));
+  assert.deepEqual([untimed.BASE_URL, untimed.REFRESH_CADENCE_S], [since1932, 0]);
   // The node mounts the proxy flow at the records route and joins each declared route to it: basePath + path
   // is that route exactly, or the route a browser calls has no anonymous access and no CORS.
   const recordsRoute = proxyRecordsPath(dsr.SOURCE_ID);
   assert.equal(proxyFlow.api.basePath, recordsRoute, "the proxy flow's api.basePath is the records route of SOURCE_ID");
   assert.deepEqual(proxyFlow.api.routes.map((route) => `${route.method} ${proxyFlow.api.basePath + route.path}`),
     [`GET ${recordsRoute}`, `POST ${recordsRoute}`], "every proxy route is the records route");
-  console.log(`PASS describe: $DSR ${sourceId}, SPW ${spwVersion}, REFRESH_CADENCE_S 10800 = the probe flow's timer, BASE_URL from config; ` +
+  console.log(`PASS describe: $DSR ${sourceId}, SPW ${spwVersion}, REFRESH_CADENCE_S = the tick's INTERVAL_MS (60000 ms -> 60, ` +
+    `1500 ms -> 2, no tick -> 0; flow default ${probeFlow.triggers[0].defaultIntervalMs} ms not used), BASE_URL from config; ` +
     `proxy flow basePath + route = ${recordsRoute} (GET, POST) = proxyRecordsPath(SOURCE_ID)`);
 
   stage = "probe";

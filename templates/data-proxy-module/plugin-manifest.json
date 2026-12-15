@@ -45,7 +45,7 @@
     {
       "methodId": "describe",
       "displayName": "Describe the source",
-      "description": "The source as configured, before any probe: one $DSR with SOURCE_ID __MODULE_NAME__, name, provider, BASE_URL (config source_url), licence, attribution, SERVED_TYPES (SPW with its SDS schema version), REVISION_KIND LAST_MODIFIED, REFRESH_CADENCE_S, RATE_LIMIT_PER_MIN and MAX_RECORDS_PER_RESPONSE; STATUS UNSPECIFIED. An optional TimerTick only fires it (the probe flow binds its timer here and to probe_requests).",
+      "description": "The source as configured, before any probe: one $DSR with SOURCE_ID __MODULE_NAME__, name, provider, BASE_URL (config source_url), licence, attribution, SERVED_TYPES (SPW with its SDS schema version), REVISION_KIND LAST_MODIFIED, RATE_LIMIT_PER_MIN, MAX_RECORDS_PER_RESPONSE, and REFRESH_CADENCE_S from the optional TimerTick's INTERVAL_MS (the cadence the node runs the probe at; no tick is 0, not scheduled); STATUS UNSPECIFIED. The probe flow binds its timer here and to probe_requests.",
       "inputPorts": [
         {
           "portId": "tick",

@@ -35,7 +35,7 @@ these rules.
 
 | Method | Inputs | Outputs |
 | --- | --- | --- |
-| `describe` | `tick` TimerTick (optional; only fires it) | `source` `$DSR`: identity, terms, `SERVED_TYPES`, `REFRESH_CADENCE_S`, limits; not yet probed |
+| `describe` | `tick` TimerTick (optional) | `source` `$DSR`: identity, terms, `SERVED_TYPES`, limits, and `REFRESH_CADENCE_S` from the tick's `INTERVAL_MS`; not yet probed |
 | `probe_requests` | `tick` TimerTick (required) | `requests` HttpRequest (one or more cheap probes; each `CONTEXT` a size-prefixed `$DSR` naming its target) |
 | `fold_probe` | `response` HttpResponse (required, one or more), `source` `$DSR` (required) | `source` `$DSR`: revision, `UPSTREAM_UPDATED_AT_MS`, counts, `LAST_CHECKED_AT_MS`, `STATUS`, `LAST_ERROR` |
 | `plan_request` | `http` `$HTQ` or `query` `$QRP` (exactly one) | `upstream` HttpRequest (one or more; each `CONTEXT` the size-prefixed `$QRP`), or `refusal` `$QRP` KIND Error |
@@ -75,13 +75,22 @@ The scaffold carries both, to live in the modules repository's `flows/`:
   $HTQ ─▶ plan_request ─upstream─▶ hostcap/http-request ─▶ translate ─decision─▶ foundation/http-respond ─$HTR─▶ egress
                 └──────refusal ($QRP Error)────────────────────────────page────▶  (respond_query)
 
-<source-id>-probe  (timer, every REFRESH_CADENCE_S)
+<source-id>-probe  (timer; the node's cadence is the $DSR REFRESH_CADENCE_S)
   TimerTick ─▶ describe ─source─────────────────────────────▶ fold_probe ─source ($DSR)─▶ egress
           └──▶ probe_requests ─requests─▶ hostcap/http-request ─▶┘
 ```
 
 The node stores the probe flow's `$DSR` (and announces a change with `$PNM`) and answers
 `GET /api/v1/source/<source-id>` from it, without touching the upstream (stack #2365).
+
+**The cadence is the node's.** `REFRESH_CADENCE_S` states the cadence the node actually runs the probe at,
+never one compiled into the module (stack #2426). The host stamps it on every `TimerTick` it fires as
+`INTERVAL_MS`: the interval its scheduler resolved for the trigger (config pin, operator schedule or the flow's
+`defaultIntervalMs`), or the base window of the service's retrieval gate when that is longer, failure backoff
+excluded, evaluated at each fire. `describe` writes `sdm::proxy::refreshCadenceS(INTERVAL_MS)`: whole seconds,
+rounded up, saturating at UINT32_MAX. Without a tick, or with `INTERVAL_MS` 0, it writes 0, the IDL's "not
+scheduled". `fold_probe` carries it unchanged. The probe trigger's `defaultIntervalMs` is the only place a
+source's default cadence lives.
 
 **The records route.** The node mounts the proxy flow at `/api/v1/source/<source-id>/records`: a mount at
 `/<source-id>` would shadow its own `$DSR` route. It builds the route's anonymous access and CORS from each

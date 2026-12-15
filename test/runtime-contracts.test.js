@@ -32,7 +32,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // exactly, carries its file identifier, and a decoder refuses another frame.
 test("runtime contracts: every frame round-trips and carries its file identifier", () => {
   const cases = [
-    ["TimerTick", encodeTimerTick, decodeTimerTick, { triggerId: "timer-nwp", scheduledMs: 1791900000000, firedMs: 1791900000123, sequence: 41 }],
+    ["TimerTick", encodeTimerTick, decodeTimerTick, { triggerId: "timer-nwp", scheduledMs: 1791900000000, firedMs: 1791900000123, sequence: 41, intervalMs: 21600000 }],
     ["HttpRequest", encodeHttpRequest, decodeHttpRequest, {
       method: "GET", url: "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261013/06/atmos/gfs.t06z.pgrb2.0p25.f006",
       headers: { range: "bytes=1024-2047", "user-agent": "sdn" }, body: new Uint8Array(0), timeoutMs: 60000, maxBytes: 67108864,
