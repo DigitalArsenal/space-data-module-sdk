@@ -7,7 +7,7 @@ browser/WasmEdge portability.
 
 ## Design principles
 
-Before any code or structural change, read the stack's design principles and follow their hard rule (refactor to the principle first, then change behavior): `../../../docs/policies/design-principles.md` inside the spacedatanetwork-stack checkout, or https://github.com/DigitalArsenal/spacedatanetwork-stack/blob/main/docs/policies/design-principles.md.
+Before any code or structural change, read the stack's `AGENTS.md` (`../../../AGENTS.md` inside the spacedatanetwork-stack checkout, or https://github.com/DigitalArsenal/spacedatanetwork-stack/blob/main/AGENTS.md) and follow its `## Design` rule: refactor to the principle first, then change behavior. Its `## Standards and module-format changes` section is the one rule for when to use, upgrade or propose SDS records and SDK module-format changes.
 
 Nearest-file wins: read this file first, then follow the most specific child
 `AGENTS.md` in the directory you are editing.
@@ -67,7 +67,7 @@ Use this repo when you need to:
   OrbPro belong in `OrbPro`, even when that work consumes helpers from this
   repo.
 - Individual SDN module packages and their published `dist/` outputs belong in
-  module repos such as `space-data-network-plugins`.
+  module repos such as `space-data-network-modules`.
 - SDS schema source content belongs in the standards/schema repos; this repo
   consumes canonical schema names and file identifiers.
 
