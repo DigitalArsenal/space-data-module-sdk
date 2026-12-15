@@ -1799,6 +1799,24 @@ export function checkFlowProgram({ flow, dependencies = new Map() } = {}) {
     }
   }
 
+  // An edge id names one edge, as a node id names one node: the compiled program carries it into each
+  // FlowEdge, and a repeat leaves two edges answering to one name.
+  const edgeIdIndex = new Map();
+  edges.forEach((edge, index) => {
+    if (edge?.edgeId === undefined) return;
+    if (edgeIdIndex.has(edge.edgeId)) {
+      pushIssue(
+        issues,
+        "error",
+        "duplicate-edge-id",
+        `Edge id "${edge.edgeId}" is declared more than once (flow.edges[${edgeIdIndex.get(edge.edgeId)}] and flow.edges[${index}]).`,
+        `flow.edges[${index}]`,
+      );
+      return;
+    }
+    edgeIdIndex.set(edge.edgeId, index);
+  });
+
   edges.forEach((edge, index) => {
     const location = `flow.edges[${index}]`;
     const from = resolvedByNodeId.get(edge?.fromNodeId);

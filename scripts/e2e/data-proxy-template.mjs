@@ -3,8 +3,9 @@
 //   space-data-module init --family data-proxy  ->  npm install (this checkout, packed as npm publishes it,
 //   plus the scaffold's own pins from the registry)  ->  node build.mjs (SDK clang wasm32-wasip1-threads lane,
 //   signed with the SDK test key)  ->  the stack's law checks on the scaffold  ->  the family conformance:
-//   no IngestRequest, IngestResult or storage_ingest anywhere, the manifest contract and the flow rule each
-//   refusing a mutated copy  ->  flow check and flow compile of the scaffold's proxy flow and probe-timer flow
+//   no IngestRequest, IngestResult or storage_ingest anywhere, the manifest contract and the flow rules (no
+//   ingest lane, the records route, unique edge ids) each refusing a mutated copy  ->  flow check and flow
+//   compile of the scaffold's proxy flow and probe-timer flow
 //   ->  the scaffolded module's own E2E: validateArtifactWithStandards, signature, guest-link, browser ==
 //   WasmEdge byte parity at threads 1 and 4 (identical exit classes, a guest-error among them), deterministic
 //   translate on request/response fixture pairs, the request grammar from the SDK's canonical encoder.
@@ -73,9 +74,19 @@ try {
   const manifest = JSON.parse(await fs.readFile(path.join(moduleDir, "plugin-manifest.json"), "utf8"));
   const flowFiles = { proxy: path.join(moduleDir, "flows", `${name}-proxy.flow.json`), probe: path.join(moduleDir, "flows", `${name}-probe.flow.json`) };
   const flows = { proxy: JSON.parse(await fs.readFile(flowFiles.proxy, "utf8")), probe: JSON.parse(await fs.readFile(flowFiles.probe, "utf8")) };
-  assert.deepEqual([manifest.pluginId, manifest.pluginFamily, pkg.name, flows.proxy.programId, flows.probe.programId, flows.proxy.api.basePath],
+  const recordsRoute = `/api/v1/source/${name}/records`;
+  assert.deepEqual([manifest.pluginId, manifest.pluginFamily, pkg.name, flows.proxy.programId, flows.probe.programId],
     [`com.digitalarsenal.data-proxy.${name}`, "data_proxy", `@digitalarsenal/sdn-module-data-proxy-${name}`,
-      `com.digitalarsenal.flows.${name}-proxy`, `com.digitalarsenal.flows.${name}-probe`, `/api/v1/source/${name}`]);
+      `com.digitalarsenal.flows.${name}-proxy`, `com.digitalarsenal.flows.${name}-probe`]);
+  // The node mounts the proxy flow at the records route and joins each declared route to that mount.
+  assert.deepEqual(flows.proxy.api.routes.map((route) => `${route.method} ${flows.proxy.api.basePath + route.path}`),
+    [`GET ${recordsRoute}`, `POST ${recordsRoute}`], "proxy flow basePath + route path is the records route");
+  const edgeIds = flows.proxy.edges.map((edge) => edge.edgeId);
+  assert.equal(new Set(edgeIds).size, edgeIds.length, `the proxy flow repeats an edge id: ${edgeIds.join(", ")}`);
+  // The modules repository's thread-model ledger (scripts/check-artifact-reproducibility.mjs) counts only a
+  // literal declaration in the module's own build.mjs.
+  const buildSource = await fs.readFile(path.join(moduleDir, "build.mjs"), "utf8");
+  assert.equal(/\bconst THREAD_MODEL = "([^"]+)";/.exec(buildSource)?.[1], manifest.threadModel, "build.mjs declares the thread model as a literal");
   const pins = { ...pkg.dependencies, ...pkg.devDependencies };
   for (const [dep, pin] of Object.entries(pins)) assert.match(pin, EXACT, `${dep} is pinned to a range (${pin})`);
   assert.equal(pkg.dependencies["space-data-module-sdk"], sdk.version, "the scaffold pins the SDK that wrote it");
@@ -83,7 +94,8 @@ try {
     assert.equal(pins[dep], run(`npm view ${dep}`, npm, ["view", dep, "dist-tags.latest"]).trim(), `${dep} is not the current release`);
   }
   console.log(`PASS scaffold: pluginId ${manifest.pluginId} (pluginFamily data_proxy), package ${pkg.name}, flows ${flows.proxy.programId} ` +
-    `(mounted at ${flows.proxy.api.basePath}/records) and ${flows.probe.programId}; exact current pins ` +
+    `(basePath + route = ${recordsRoute}, ${edgeIds.length} unique edge ids) and ${flows.probe.programId}; build.mjs declares ` +
+    `THREAD_MODEL "${manifest.threadModel}"; exact current pins ` +
     `${Object.entries(pins).map(([dep, pin]) => `${dep}@${pin}`).join(", ")}`);
 
   // The family's own rules, before anything is built: no ingest lane anywhere in the scaffold.
@@ -197,8 +209,29 @@ try {
     { "x.storage-write": fakeDependency("x.storage-write", "storage_write", "DSR", "PNM") }), []);
   assert.deepEqual(flowIssues(withNode(flows.proxy, "store", "x.storage-write", "storage_write", ["translate", "page"]),
     { "x.storage-write": fakeDependency("x.storage-write", "storage_write", "QRP", "PNM") }), ["data-proxy-flow-storage-write"]);
+  // The records route: the 0.18 template's shape (basePath /api/v1/source/<id>, route "/records") is served at
+  // .../records/records by the node, so flow check refuses it, as it does a route below the records route, a
+  // basePath that is not one, and a proxy flow with no api; "/" joins to the mount as "" does.
+  const routed = (basePath, paths) => {
+    const copy = structuredClone(flows.proxy);
+    if (basePath === null) delete copy.api;
+    else Object.assign(copy.api, { basePath, routes: copy.api.routes.map((route, i) => ({ ...route, path: paths[i] })) });
+    return flowIssues(copy, {});
+  };
+  assert.deepEqual(routed(`/api/v1/source/${name}`, ["/records", "/records"]), ["data-proxy-flow-route"]);
+  assert.deepEqual(routed(recordsRoute, ["/records", ""]), ["data-proxy-flow-route"]);
+  assert.deepEqual(routed(`/api/v1/source/${name}`, ["", ""]), ["data-proxy-flow-route"]);
+  assert.deepEqual(routed(`/api/v1/source/Gfz_Kp/records`, ["", ""]), ["data-proxy-flow-route"]);
+  assert.deepEqual(routed(null, []), ["data-proxy-flow-route"]);
+  assert.deepEqual(routed(recordsRoute, ["/", ""]), []);
+  // Unique edge ids, in any flow: the 0.18 template repeated "translate-respond".
+  const repeated = structuredClone(flows.proxy);
+  repeated.edges.find((edge) => edge.fromPortId === "page").edgeId = repeated.edges.find((edge) => edge.fromPortId === "decision" && edge.fromNodeId === "translate").edgeId;
+  assert.deepEqual(codes(checkFlowProgram({ flow: repeated, dependencies }).issues), ["duplicate-edge-id"]);
   console.log("PASS conformance (flows): both flows conform; a storage_ingest node is refused, a storage_write node fed the $DSR " +
-    "passes and one fed the records is refused");
+    "passes and one fed the records is refused; a proxy flow off the records route (route \"/records\" under /api/v1/source/<id> or " +
+    "under the records route, basePath /api/v1/source/<id>, a non-kebab id, no api) is refused and route \"/\" passes; " +
+    "a repeated edge id is refused");
 
   const e2e = run("scaffolded module E2E", npm, ["test", "--silent"], { cwd: moduleDir });
   process.stdout.write(e2e);

@@ -14,7 +14,10 @@
  *   4. the outputs, decoded with the SDK's runtime codecs and the SDS JavaScript classes, against the
  *      published GFZ rows of the fixture (tests/fixtures, retrieved from kp.gfz.de on 2026-12-14T15:32:49Z;
  *      its sunspot column is blanked to -1 because SN is CC BY-NC 4.0 and the module never reads it), and
- *      the request grammar: the SDK's canonical encoder (space-data-module-sdk/proxy) in, the module's $QRP out.
+ *      the request grammar: the SDK's canonical encoder (space-data-module-sdk/proxy) in, the module's $QRP out;
+ *   5. the proxy flow's route: api.basePath + each route path is /api/v1/source/<SOURCE_ID>/records, the
+ *      SOURCE_ID describe emits; and validators: the upstream request carries only the module's headers, and
+ *      a second identical request plans the same upstream request and still returns the same records.
  *
  *   node tests/__MODULE_NAME__.e2e.mjs
  */
@@ -44,6 +47,7 @@ const wasmPath = path.join(root, "dist", "isomorphic", "module.wasm");
 const manifest = JSON.parse(await fs.readFile(path.join(root, "plugin-manifest.json"), "utf8"));
 const provenance = JSON.parse(await fs.readFile(path.join(root, "dist", "build-provenance.json"), "utf8"));
 const probeFlow = JSON.parse(await fs.readFile(path.join(root, "flows", "__MODULE_NAME__-probe.flow.json"), "utf8"));
+const proxyFlow = JSON.parse(await fs.readFile(path.join(root, "flows", "__MODULE_NAME__-proxy.flow.json"), "utf8"));
 const artifact = new Uint8Array(await fs.readFile(wasmPath));
 const lanes = (process.env.SDM_PARITY_LANES ?? "browser,wasmedge").split(",").map((lane) => lane.trim());
 const spwVersion = /^\/\/ Version: (\S+)$/m.exec(await fs.readFile(path.join(standardsRoot, "schema/SPW/main.fbs"), "utf8"))[1];
@@ -90,6 +94,9 @@ const round1 = [
   { id: "describe-config", expect: "ok", request: { methodId: "describe", inputs: [config({ source_url: since1932, timeout_ms: 60000 })] } },
   { id: "probe", expect: "ok", request: { methodId: "probe_requests", inputs: [tick] } },
   { id: "plan-get", expect: "ok", request: { methodId: "plan_request",
+    inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "\"client-validator\"" } })] } },
+  // The same request again: validators are the module's, so it plans the same upstream request.
+  { id: "plan-get-again", expect: "ok", request: { methodId: "plan_request",
     inputs: [htq({ method: "GET", query: getQuery, headers: { "if-none-match": "\"client-validator\"" } })] } },
   { id: "plan-get-filter", expect: "ok", request: { methodId: "plan_request", inputs: [htq({ method: "GET", query: filterQuery })] } },
   { id: "plan-post", expect: "ok", request: { methodId: "plan_request",
@@ -196,7 +203,14 @@ try {
       served: [["SPW", spwVersion, false]] });
   assert.equal(probeFlow.triggers[0].defaultIntervalMs, dsr.REFRESH_CADENCE_S * 1000, "the probe timer runs at REFRESH_CADENCE_S");
   assert.equal(unpackDsr(out1("describe-config").port("source")).BASE_URL, since1932);
-  console.log(`PASS describe: $DSR ${sourceId}, SPW ${spwVersion}, REFRESH_CADENCE_S 10800 = the probe flow's timer, BASE_URL from config`);
+  // The node mounts the proxy flow at the records route and joins each declared route to it: basePath + path
+  // is that route exactly, or the route a browser calls has no anonymous access and no CORS.
+  const recordsRoute = proxyRecordsPath(dsr.SOURCE_ID);
+  assert.equal(proxyFlow.api.basePath, recordsRoute, "the proxy flow's api.basePath is the records route of SOURCE_ID");
+  assert.deepEqual(proxyFlow.api.routes.map((route) => `${route.method} ${proxyFlow.api.basePath + route.path}`),
+    [`GET ${recordsRoute}`, `POST ${recordsRoute}`], "every proxy route is the records route");
+  console.log(`PASS describe: $DSR ${sourceId}, SPW ${spwVersion}, REFRESH_CADENCE_S 10800 = the probe flow's timer, BASE_URL from config; ` +
+    `proxy flow basePath + route = ${recordsRoute} (GET, POST) = proxyRecordsPath(SOURCE_ID)`);
 
   stage = "probe";
   const probe = decodeHttpRequest(out1("probe").port("requests"));
@@ -226,6 +240,11 @@ try {
       FILTERS: q.FILTERS.map((f) => [f.FIELD, f.OP, f.VALUE]), ETAG: q.ETAG, KIND: q.KIND }, { ...want, KIND: qrpKind.Request }, caseId);
     planned[caseId] = request.context;
   }
+  // Validators are the module's: the upstream request names only the module's headers (the client's
+  // If-None-Match stays in the $QRP), and an identical request plans byte-identical upstream bytes.
+  assert.deepEqual(decodeHttpRequest(out1("plan-get").port("upstream")).headers, { accept: "text/plain" }, "no validator upstream");
+  assert.deepEqual(Buffer.from(out1("plan-get-again").port("upstream")), Buffer.from(out1("plan-get").port("upstream")), "plan-get-again");
+  planned["plan-get-again"] = decodeHttpRequest(out1("plan-get-again").port("upstream")).context;
   for (const [caseId, status, code, message] of [
     ["refuse-parameter", 400, "invalid-query", "unsupported query parameter: format"],
     ["refuse-number", 400, "invalid-query", "LIMIT must be a decimal uint32"],
@@ -242,17 +261,22 @@ try {
     assert.deepEqual([error.KIND, error.HTTP_STATUS, error.ERROR_CODE, error.MESSAGE], [qrpKind.Error, status, code, message], caseId);
   }
   console.log("PASS plan_request: GET (encodeProxyQuery: FROM_EPOCH_MS, LIMIT, FILTERS In; If-None-Match -> ETAG), POST size-prefixed $QRP " +
-    "and a direct $QRP decode to the same request in its upstream CONTEXT; 8 refusals as $QRP Errors (400 x5, 404 x2, 405); " +
+    "and a direct $QRP decode to the same request in its upstream CONTEXT; the upstream request carries only accept (no validator) " +
+    "and a second identical GET plans identical upstream bytes; 8 refusals as $QRP Errors (400 x5, 404 x2, 405); " +
     "a foreign frame on translate is a guest-error on every lane");
 
   const round2 = [
     { id: "fold-ok", expect: "ok", request: { methodId: "fold_probe", inputs: [response("response", 200, probe.context), source(described)] } },
     { id: "fold-down", expect: "ok", request: { methodId: "fold_probe", inputs: [response("response", 404, probe.context), source(described)] } },
     { id: "translate-get", expect: "ok", request: { methodId: "translate", inputs: [response("response", 200, planned["plan-get"])] } },
+    { id: "translate-get-again", expect: "ok", request: { methodId: "translate", inputs: [response("response", 200, planned["plan-get-again"])] } },
     { id: "translate-filter", expect: "ok", request: { methodId: "translate", inputs: [response("response", 200, planned["plan-get-filter"])] } },
     { id: "translate-post", expect: "ok", request: { methodId: "translate", inputs: [response("response", 200, planned["plan-post"])] } },
     { id: "translate-query", expect: "ok", request: { methodId: "translate", inputs: [response("response", 200, planned["plan-query"])] } },
     { id: "translate-upstream-404", expect: "ok", request: { methodId: "translate", inputs: [response("response", 404, planned["plan-get"])] } },
+    // An upstream 304 (an empty body) is never served as an empty page.
+    { id: "translate-upstream-304", expect: "ok", request: { methodId: "translate",
+      inputs: [response("response", 304, planned["plan-get-again"], new Uint8Array(0))] } },
   ];
   stage = "parity round 2";
   const out2 = await parity("__MODULE_NAME__ fold/translate", round2);
@@ -281,6 +305,7 @@ try {
   };
   for (const [caseId, dates, next] of [
     ["translate-get", ["2026-12-12", "2026-12-13"], "2026-12-13"],
+    ["translate-get-again", ["2026-12-12", "2026-12-13"], "2026-12-13"],
     ["translate-filter", ["2026-12-12", "2026-12-14"], null],
     ["translate-post", ["2026-12-13", "2026-12-14"], null],
     ["translate-query", ["2026-12-12"], null],
@@ -306,13 +331,23 @@ try {
     }
   }
   assert.equal(recordsOf("translate-get").decision.ETAG, "\"client-validator\"", "the client's validator rides the decision");
+  for (const portId of ["decision", "page"]) {
+    assert.deepEqual(Buffer.from(out2("translate-get-again").port(portId)), Buffer.from(out2("translate-get").port(portId)),
+      `a second identical request returns the same ${portId}`);
+  }
   const failed = out2("translate-upstream-404");
   assert.deepEqual(failed.decoded.outputs.map((f) => f.portId), ["decision"]);
   const upstreamError = unpackQrp(failed.port("decision"), false);
   assert.deepEqual([upstreamError.KIND, upstreamError.HTTP_STATUS, upstreamError.ERROR_CODE, upstreamError.MESSAGE],
     [qrpKind.Error, 502, "upstream-failed", "source answered HTTP 404"]);
+  const notModified = out2("translate-upstream-304");
+  assert.deepEqual(notModified.decoded.outputs.map((f) => f.portId), ["decision"], "an upstream 304 is no page");
+  const notModifiedError = unpackQrp(notModified.port("decision"), false);
+  assert.deepEqual([notModifiedError.KIND, notModifiedError.HTTP_STATUS, notModifiedError.ERROR_CODE, notModifiedError.MESSAGE],
+    [qrpKind.Error, 502, "upstream-failed", "source answered HTTP 304"]);
   console.log("PASS translate: $QRP page header + size-prefixed $SPW against the published GFZ rows (LIMIT 2 from 2026-12-12 with " +
-    "NEXT_CURSOR, FILTERS DATE In, CURSOR, TO_EPOCH_MS), ETAG = SHA-256 of the records, STORED 0; upstream 404 -> $QRP Error 502");
+    "NEXT_CURSOR, FILTERS DATE In, CURSOR, TO_EPOCH_MS), ETAG = SHA-256 of the records, STORED 0; a second identical request " +
+    "returns the same 2 records (decision and page byte-identical); upstream 404 and an empty upstream 304 -> $QRP Error 502, no page");
   console.log("E2E PASS");
 } catch (error) {
   console.error(`E2E FAIL (${stage}): ${error.message}`);
