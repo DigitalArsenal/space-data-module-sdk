@@ -37,6 +37,13 @@ probe flow, every REFRESH_CADENCE_S
 - `translate` parses the source's own wire format inside WASM (`text/plain` here; status, media type and
   licence line checked first) and emits the request as the decision and the page: a `$QRP` header and the
   selected size-prefixed records.
+- The proxy flow's `api.basePath` is the records route `/api/v1/source/__MODULE_NAME__/records` and each
+  route's `path` is `""`: the node joins a route to its mount, so `"/records"` would be served at
+  `.../records/records`, with no anonymous access or CORS on the records route. Its one egress is the `$HTR`;
+  each page names its record type in its `$QRP` header, so a proxy needs no egress port per type.
+- Validators are the module's: the node sends the upstream exactly the headers `plan_request` names. The
+  client's `If-None-Match` stays in the `$QRP` (`ETAG`, carried in the `CONTEXT` to `translate`'s decision) for
+  `foundation/http-respond` to answer 304; it is never sent upstream, so every upstream answer is a full body.
 - No clock, no host calls, no threads, no JSON at any port. Every time comes from the upstream answer's
   `RETRIEVED_MS`, so one `dist/isomorphic/module.wasm` gives byte-identical results in the browser and in
   WasmEdge.
@@ -49,7 +56,7 @@ probe flow, every REFRESH_CADENCE_S
 | --- | --- |
 | `plugin-manifest.json` | `pluginFamily: data_proxy`, the five methods and their ports, `threadModel: wasi-sequential` and why |
 | `src/__MODULE_NAME_SNAKE__.cpp` | the five methods; the source constants and the GFZ parser are the parts to replace |
-| `build.mjs` | SDS header (SPW, QRP, DSR and their schema versions) from this module's pin, SDK compile, `dist/guest-link`, signing, `dist/build-provenance.json` |
+| `build.mjs` | the thread model as a literal (`THREAD_MODEL`, equal to the manifest's), SDS header (SPW, QRP, DSR and their schema versions) from this module's pin, SDK compile, `dist/guest-link`, signing, `dist/build-provenance.json` |
 | `flows/__MODULE_NAME__-proxy.flow.json` | the pass-through flow and its HTTP route |
 | `flows/__MODULE_NAME__-probe.flow.json` | the probe-timer flow that keeps the `$DSR` |
 | `tests/__MODULE_NAME__.e2e.mjs` | the module's one E2E |
@@ -77,8 +84,9 @@ npx space-data-module flow check flows/__MODULE_NAME__-proxy.flow.json --deps .
 npx space-data-module flow check flows/__MODULE_NAME__-probe.flow.json --deps .
 ```
 
-`flow check` also holds the family's flow rule: no `storage_ingest`, no `IngestRequest`, and a
-`storage_write` node fed only the `$DSR`.
+`flow check` also holds the family's flow rule: no `storage_ingest`, no `IngestRequest`, a `storage_write`
+node fed only the `$DSR`, and a proxy flow serving exactly `/api/v1/source/<id>/records` (basePath, route
+paths `""`). It refuses a repeated `edgeId` in any flow.
 
 `npm test` validates the artifact, verifies its signature, then runs it on the browser lane (Chromium
 headless shell) and on native WasmEdge at thread counts 1 and 4 in two rounds, as the flows do: describe,
@@ -98,6 +106,12 @@ responses and identical exit classes, and checks the decoded outputs against the
 4. Serve it: `servable` says what a request may select on; `plan_request` maps a request to upstream
    requests and `translate` the answer to records. Replace the parser and the fixture with a small published
    excerpt of your source, and the expected values in the E2E with values read from it.
+   A source whose records are found through an index takes two upstream round trips per page: add a second
+   planning method (`plan_fetch`: the index's `HttpResponse` in, the record files' `HttpRequest`s out)
+   and chain it in the proxy flow as `plan_request` -> `hostcap/http-request` -> `plan_fetch` ->
+   `hostcap/http-request` -> `translate`, every request carrying the same `$QRP` as its `CONTEXT`. The family
+   fixes the five methods and allows more (docs/data-proxy.md, "Fitting a source"; Skydex and FAA NOTAM in
+   space-data-network-modules do this).
 5. Keep the probe flow's timer equal to `REFRESH_CADENCE_S`.
 
 The scaffold named the module `__MODULE_NAME__` (the source id), its source file

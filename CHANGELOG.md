@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.19.0
+
+### The data_proxy template: five fixes from its first three proxies (stack #2390)
+
+DSN Now, Skydex and FAA NOTAM (space-data-network-modules #365, #367, #372) found these in the 0.18 template.
+
+- **The records route.** The node mounts a proxy flow at `/api/v1/source/<id>/records` and joins each
+  declared route to that mount, so the template's `basePath` `/api/v1/source/<id>` with route `/records` was
+  served at `.../records/records`. The records route had no anonymous access and no CORS, so no browser
+  could read it. The template now declares `basePath` `/api/v1/source/<id>/records` with route path `""`.
+  `flow check` and `flow compile` refuse a data_proxy flow that serves HTTP anywhere else
+  (`data-proxy-flow-route`). The template E2E checks that basePath + route path is
+  `proxyRecordsPath(SOURCE_ID)`, with `SOURCE_ID` taken from `describe`'s `$DSR`.
+  `proxyRecordsSourceId(path)` (`space-data-module-sdk/proxy`) is the inverse of `proxyRecordsPath`.
+- **Validators are the module's.** The node sends the upstream exactly the module's headers (sdn #409). The
+  docs and the template say the client's `If-None-Match` stays in the `$QRP`, for `respond_query`, and is
+  never sent upstream. The template E2E checks that the upstream request carries no validator, that a
+  second identical request plans the same upstream bytes and returns the same records, and that an empty
+  upstream 304 is a 502, never an empty page.
+- **Unique edge ids.** The template repeated `translate-respond`; its edges are now
+  `translate-respond-decision` and `translate-respond-page`. `flow check` refuses a repeated `edgeId` in
+  any flow (`duplicate-edge-id`).
+- **A literal thread model.** The template's `build.mjs` declares `const THREAD_MODEL = "wasi-sequential"`,
+  checks it against the manifest and passes it to the compiler. The modules repository's thread-model ledger
+  counts only a literal.
+- **One egress.** `docs/data-proxy.md` says a proxy flow has one `$HTR` egress, with each page naming its
+  `SCHEMA_NAME` and `FILE_IDENTIFIER`. The data-source rule of an egress port per record type (#2366, #2374)
+  does not apply to it. The template README documents the chained `plan_fetch` round for sources read
+  through an index.
+
 ## 0.18.1
 
 The SDK now uses the same spacedatastandards.org 1.340.0 as its templates.

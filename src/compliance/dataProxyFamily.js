@@ -11,11 +11,13 @@
  *
  * The module is pure: host flow nodes do the I/O. A data_proxy never produces an IngestRequest, never takes
  * an IngestResult and never holds storage_ingest; its flows may use http, timers, clock, and storage_write
- * for the $DSR only. This file is the one home of those rules: validatePluginManifest applies the manifest
- * half, checkFlowProgram (flow check / flow compile) the flow half.
+ * for the $DSR only, and its one HTTP surface is the records route /api/v1/source/<id>/records. This file is
+ * the one home of those rules: validatePluginManifest applies the manifest half, checkFlowProgram (flow
+ * check / flow compile) the flow half.
  */
 import { normalizePluginFamily } from "../manifest/normalize.js";
 import { PluginFamily } from "../generated/orbpro/manifest/plugin-family.js";
+import { proxyRecordsSourceId } from "../proxy/index.js";
 
 export const DATA_PROXY_FAMILY = "data_proxy";
 
@@ -156,11 +158,56 @@ export function validateDataProxyManifest(manifest, issues, sourceName = "manife
   }
 }
 
+// The host joins a route to its mount as the SDN gateway does (gateway.JoinMountPath): "" and "/" are the
+// mount itself, any other path a segment below it.
+function joinMountPath(mount, routePath) {
+  const base = String(mount).replace(/\/$/, "");
+  const route = String(routePath).trim().replace(/^\//, "");
+  return route === "" ? base || "/" : `${base}/${route}`;
+}
+
+/**
+ * A flow that serves a data_proxy over HTTP (it runs plan_request, or declares an api) serves exactly the
+ * records route. SDN mounts it at /api/v1/source/<id>/records (/<id> is the host's $DSR route) and builds
+ * the anonymous and CORS policy from each declared route joined to that mount, so api.basePath is the
+ * records route and every route's path is "": a route "/records" would be served at .../records/records,
+ * with no anonymous access and no CORS on the real one. The <id> is the source's $DSR SOURCE_ID, which only
+ * describe knows; the template's E2E binds the two.
+ */
+function recordsRouteIssues(flow, resolved, issues) {
+  const servesHttp = flow?.api != null || resolved.some((entry) =>
+    isDataProxyManifest(entry.dependency?.manifest) && entry.node.methodId === "plan_request");
+  if (!servesHttp) return;
+  const basePath = flow?.api?.basePath;
+  const want = "/api/v1/source/<id>/records";
+  if (typeof basePath !== "string" || proxyRecordsSourceId(basePath) === null) {
+    push(issues, "data-proxy-flow-route",
+      `A data_proxy flow serves the records route: api.basePath is ${want} (<id> its $DSR SOURCE_ID, lowercase kebab-case), ` +
+        `not ${basePath === undefined ? "absent" : JSON.stringify(basePath)}.`,
+      "flow.api.basePath");
+    return;
+  }
+  const routes = Array.isArray(flow.api.routes) ? flow.api.routes : [];
+  if (routes.length === 0) {
+    push(issues, "data-proxy-flow-route", `A data_proxy flow declares its records route ${basePath} (routes with path "").`, "flow.api.routes");
+  }
+  routes.forEach((route, index) => {
+    const resolvedPath = typeof route?.path === "string" ? joinMountPath(basePath, route.path) : null;
+    if (resolvedPath !== basePath) {
+      push(issues, "data-proxy-flow-route",
+        `Route ${route?.method ?? "GET"} ${JSON.stringify(route?.path)} resolves to ${resolvedPath ?? "nothing"}, not the records route ` +
+          `${basePath}: declare path "".`,
+        `flow.api.routes[${index}]`);
+    }
+  });
+}
+
 /**
  * The flow half: a flow that runs a data_proxy node holds no ingest lane. Every node's capabilities are in
- * DATA_PROXY_ALLOWED_CAPABILITIES (no storage_ingest), no edge carries an IngestRequest or IngestResult, and
- * a storage_write node is fed $DSR and nothing else. `resolved` is checkFlowProgram's
- * [{ node, dependency, method }]; returns the issues.
+ * DATA_PROXY_ALLOWED_CAPABILITIES (no storage_ingest), no edge carries an IngestRequest or IngestResult, a
+ * storage_write node is fed $DSR and nothing else, and a flow that serves HTTP serves exactly the records
+ * route (recordsRouteIssues). `resolved` is checkFlowProgram's [{ node, dependency, method }]; returns the
+ * issues.
  */
 export function dataProxyFlowIssues(flow, resolved) {
   const issues = [];
@@ -194,5 +241,6 @@ export function dataProxyFlowIssues(flow, resolved) {
         `flow.edges[${index}]`);
     }
   });
+  recordsRouteIssues(flow, resolved, issues);
   return issues;
 }

@@ -3,14 +3,14 @@
   "name": "__MODULE_NAME__ pass-through proxy",
   "version": "0.1.0",
   "engineLinkage": "bridge",
-  "description": "TODO: describe the source. Mounted at /api/v1/source/__MODULE_NAME__/records: the host delivers each request as one $HTQ; __MODULE_NAME__'s plan_request decodes it into a $QRP in WASM and emits the upstream HttpRequest (CONTEXT = the $QRP) -> hostcap/http-request -> translate, which emits the $QRP decision and the page ($QRP header + size-prefixed SDS records) -> foundation/http-respond respond_query -> one $HTR. A request plan_request cannot serve goes straight to the responder as a $QRP Error. Nothing is stored: the node keeps only the source's $DSR (flows/__MODULE_NAME__-probe.flow.json). In space-data-network-modules this file lives in the repository's flows/ directory.",
+  "description": "TODO: describe the source. Mounted at /api/v1/source/__MODULE_NAME__/records, the api.basePath, with every route path \"\": the host delivers each request as one $HTQ; __MODULE_NAME__'s plan_request decodes it into a $QRP in WASM and emits the upstream HttpRequest (CONTEXT = the $QRP) -> hostcap/http-request -> translate, which emits the $QRP decision and the page ($QRP header + size-prefixed SDS records) -> foundation/http-respond respond_query -> one $HTR. A request plan_request cannot serve goes straight to the responder as a $QRP Error. Nothing is stored: the node keeps only the source's $DSR (flows/__MODULE_NAME__-probe.flow.json). In space-data-network-modules this file lives in the repository's flows/ directory.",
   "api": {
-    "basePath": "/api/v1/source/__MODULE_NAME__",
+    "basePath": "/api/v1/source/__MODULE_NAME__/records",
     "tag": "source",
     "tagDescription": "Pass-through records of the external source __MODULE_NAME__, read from upstream on every request and never stored on the node.",
     "routes": [
       {
-        "path": "/records",
+        "path": "",
         "method": "GET",
         "operationId": "get__MODULE_NAME_CAMEL__Records",
         "anonymous": true,
@@ -18,7 +18,7 @@
         "description": "Query parameters are $QRP fields named as in the IDL (the grammar in space-data-module-sdk docs/data-proxy.md): SCHEMA_NAME (required), FROM_EPOCH_MS, TO_EPOCH_MS, LIMIT, CURSOR, FILTERS=<FIELD>:<OP>:<VALUE> (repeatable). The answer is a size-prefixed stream: one $QRP page header, then RECORD_COUNT records; 304 when If-None-Match equals the page ETAG; a $QRP KIND Error with 400, 404, 405 or 502 otherwise."
       },
       {
-        "path": "/records",
+        "path": "",
         "method": "POST",
         "operationId": "post__MODULE_NAME_CAMEL__Records",
         "anonymous": true,
@@ -96,7 +96,7 @@
       "queueDepth": 1
     },
     {
-      "edgeId": "translate-respond",
+      "edgeId": "translate-respond-decision",
       "fromNodeId": "translate",
       "fromPortId": "decision",
       "toNodeId": "respond",
@@ -105,7 +105,7 @@
       "queueDepth": 1
     },
     {
-      "edgeId": "translate-respond",
+      "edgeId": "translate-respond-page",
       "fromNodeId": "translate",
       "fromPortId": "page",
       "toNodeId": "respond",

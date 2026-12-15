@@ -51,7 +51,12 @@ And on every flow that runs a data proxy (`flow check`, `flow compile`):
 
 - every node's capabilities are among `http`, `timers`, `clock`, `storage_write`;
 - no edge carries an `IngestRequest` or `IngestResult`;
-- a `storage_write` node is fed `$DSR` and nothing else.
+- a `storage_write` node is fed `$DSR` and nothing else;
+- a flow that serves HTTP (it runs `plan_request`, or declares an `api`) serves exactly the records route:
+  `api.basePath` is `/api/v1/source/<id>/records` (`<id>` lowercase kebab-case) and every route's `path` is
+  `""` (`data-proxy-flow-route`).
+
+`flow check` refuses a repeated `edgeId` in any flow (`duplicate-edge-id`).
 
 Times come from inputs (`HttpResponse.RETRIEVED_MS`), never a clock, so the same inputs give the same bytes in
 the browser, WasmEdge and the WasmEdge container. `CONTEXT` is how an answer finds its question: the host's
@@ -77,6 +82,21 @@ The scaffold carries both, to live in the modules repository's `flows/`:
 
 The node stores the probe flow's `$DSR` (and announces a change with `$PNM`) and answers
 `GET /api/v1/source/<source-id>` from it, without touching the upstream (stack #2365).
+
+**The records route.** The node mounts the proxy flow at `/api/v1/source/<source-id>/records`: a mount at
+`/<source-id>` would shadow its own `$DSR` route. It builds the route's anonymous access and CORS from each
+declared route joined to the mount, so the flow declares
+`"api": { "basePath": "/api/v1/source/<source-id>/records", "routes": [{ "path": "", "method": "GET", ... }] }`.
+A route `"/records"` would be served at `.../records/records`, and the real records route would have no
+anonymous access and no `Access-Control-Allow-Origin`, so no browser could read it (stack #2390). The
+`<source-id>` is the `$DSR` `SOURCE_ID` `describe` emits; the template's E2E checks that basePath + route path
+equal `proxyRecordsPath(SOURCE_ID)` (`space-data-module-sdk/proxy`).
+
+**One egress.** A proxy flow has one egress: the `$HTR` from `foundation/http-respond`, whatever record
+types the source serves. `translate`'s outputs are fixed (`decision` and `page`), and each page names its one
+record type in its `$QRP` header (`SCHEMA_NAME`, `FILE_IDENTIFIER`). The data-source rule of a separate egress
+port per record type (stack #2366; `egress-port-conflict`, stack #2374) is for flows that emit records to
+`egress`; a proxy flow's records travel inside the `$HTR` body, so the rule does not apply to it.
 
 ## Request grammar
 
@@ -109,6 +129,15 @@ name, a repeated scalar, an empty value, a malformed number, escape or UTF-8 seq
 
 **Headers.** `If-None-Match` becomes the request's `ETAG`; `foundation/http-respond` answers 304 when it
 equals the page's `ETAG`.
+
+**Validators are the module's.** The node sends the upstream exactly the headers the module's `HttpRequest`
+names and adds no validator of its own (sdn #409). The module carries the client's `$QRP` `ETAG` itself: in
+the upstream request's `CONTEXT` and back on `translate`'s `decision`, where `respond_query` compares it with
+the page `ETAG`. It never forwards it upstream: the page `ETAG` is the SHA-256 of the page's records, not an
+upstream validator. A module that sends the upstream a conditional request of its own must answer the
+upstream's 304 from records it already holds, and a proxy holds none, so the template sends none: every
+upstream answer is a full body, and a second identical request gets the same records (the template's E2E
+checks it). An upstream 304 reaching `translate` is a 502 `upstream-failed`, never an empty page.
 
 **Methods.** `GET` and `HEAD` use the query. `POST` carries an empty query and a body of exactly one
 size-prefixed `$QRP` (KIND `Request`) setting only the fields above; any other field set is 400. Another

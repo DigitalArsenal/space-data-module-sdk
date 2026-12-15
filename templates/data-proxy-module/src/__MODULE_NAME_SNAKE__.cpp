@@ -420,6 +420,9 @@ int describeSourceStage() {
 
 // ---- probe_requests -----------------------------------------------------------------------------------
 
+// Validators are the module's: the node sends the upstream exactly these headers. The client's If-None-Match
+// rides the $QRP in CONTEXT to translate's decision, where foundation/http-respond answers 304; it is never
+// sent upstream, so every upstream answer is a full body for translate and fold_probe.
 R::HttpRequestT upstreamRequest(const SourceConfig& cfg, std::vector<uint8_t> context) {
   R::HttpRequestT request;
   request.METHOD = "GET";

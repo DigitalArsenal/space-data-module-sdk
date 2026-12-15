@@ -105,3 +105,10 @@ export function proxyRecordsPath(sourceId) {
   }
   return `${DATA_PROXY_RECORDS_PATH_PREFIX}${sourceId}/records`;
 }
+
+/** The source id of a records route `/api/v1/source/<sourceId>/records`, or null when `path` is not one. */
+export function proxyRecordsSourceId(path) {
+  if (typeof path !== "string" || !path.startsWith(DATA_PROXY_RECORDS_PATH_PREFIX) || !path.endsWith("/records")) return null;
+  const sourceId = path.slice(DATA_PROXY_RECORDS_PATH_PREFIX.length, -"/records".length);
+  return SOURCE_ID.test(sourceId) ? sourceId : null;
+}
