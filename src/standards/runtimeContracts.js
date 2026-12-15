@@ -493,6 +493,11 @@ export const HOST_OPERATIONS = Object.freeze({
   "plugin.getConfig": op(null, null, null, { rawOut: ["config"] }),
   // network
   "http.request": op("HttpParams", "HttpResult", "http", { rawIn: ["url", "headers", "body"], rawOut: ["url", "headers", "body"] }),
+  // N requests in one call, answered in request order; raw ports hold N size-prefixed frames each (HostOps.fbs)
+  "http.request_batch": op(null, null, "http", {
+    listsIn: { requests: "HttpParams" }, rawIn: ["url", "headers", "body"],
+    listsOut: { responses: "HttpBatchResult" }, rawOut: ["url", "headers", "body", "error"],
+  }),
   "websocket.exchange": op("WebsocketParams", "WebsocketResult", "websocket", { rawIn: ["url", "protocols", "message"], rawOut: ["url", "body"] }),
   "mqtt.publish": op("MqttParams", "MqttResult", "mqtt", { rawIn: ["payload", "password"] }),
   "mqtt.subscribeOnce": op("MqttParams", "MqttResult", "mqtt", { rawIn: ["password"], rawOut: ["body"] }),

@@ -10,7 +10,9 @@
 //             &CURSOR=..&FILTERS=<FIELD>:<OP>:<VALUE>...
 //   POST      <mount>/source/<SOURCE_ID>/records, empty query, body = exactly one size-prefixed $QRP
 //             (KIND Request) setting only those fields.
-//   If-None-Match -> $QRP.ETAG (the validator foundation/http-respond compares with the page ETAG).
+//   If-None-Match -> $QRP.ETAG: "*", or the field's entity-tags with W/ dropped, ", "-joined (ifNoneMatch below);
+//             foundation/http-respond answers 304 when the page ETAG, W/ dropped, is one of them (RFC 9110 weak
+//             comparison) or the ETAG is "*". A page's own ETAG is weak (pageEtag below).
 //
 // Include it AFTER the module's SDS header, which must hold the QRP family (QRPT, QRPFilterT, qrpKind,
 // qrpFilterOp): `#include "space_data_module_proxy.hpp"`. The SDK stages it, and HttpRequestAbi_generated.h,
@@ -18,6 +20,7 @@
 #pragma once
 
 #include "HttpRequestAbi_generated.h"
+#include "space_data_module_sha256.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -303,6 +306,53 @@ inline bool queryFromBody(const uint8_t* body, size_t size, QRPT& out, Refusal& 
   return validateRequest(out, refusal);
 }
 
+// ---- validators (RFC 9110 8.8.1, 8.8.3, 13.1.2) ------------------------------------------------------------
+
+// The If-None-Match field as the $QRP's ETAG. If-None-Match compares weakly, so each entity-tag's W/ is dropped:
+// "*" stays "*"; otherwise the field's well-formed entity-tags (a quoted opaque-tag: no DQUOTE, controls or spaces
+// inside), W/ dropped, ", "-joined in the client's order. A member that is not an entity-tag is left out; a field
+// with none answers "" (no validator). Proxies behind a compressing edge (Cloudflare weakens a strong ETag when it
+// compresses) then still get their 304.
+inline std::string ifNoneMatch(std::string_view field) {
+  auto ows = [](char c) { return c == ' ' || c == '\t'; };
+  while (!field.empty() && ows(field.front())) field.remove_prefix(1);
+  while (!field.empty() && ows(field.back())) field.remove_suffix(1);
+  if (field == "*") return "*";
+  std::string out;
+  size_t i = 0;
+  while (i < field.size()) {
+    while (i < field.size() && (ows(field[i]) || field[i] == ',')) ++i;
+    if (i >= field.size()) break;
+    const size_t member = i;
+    if (field.compare(i, 2, "W/") == 0) i += 2;
+    bool ok = i < field.size() && field[i] == '"';
+    size_t close = ok ? field.find('"', i + 1) : std::string_view::npos;
+    ok = ok && close != std::string_view::npos;
+    for (size_t k = i + 1; ok && k < close; ++k) {
+      const unsigned char c = static_cast<unsigned char>(field[k]);
+      ok = c == 0x21 || (c >= 0x23 && c != 0x7F);
+    }
+    size_t end = ok ? close + 1 : field.find(',', member);
+    if (end == std::string_view::npos) end = field.size();
+    size_t next = end;
+    while (next < field.size() && ows(field[next])) ++next;
+    if (ok && (next == field.size() || field[next] == ',')) {
+      if (!out.empty()) out += ", ";
+      out.append(field.substr(i, close + 1 - i));
+    } else if (ok) {
+      next = field.find(',', next);  // junk after the tag: the member is not an entity-tag
+      if (next == std::string_view::npos) next = field.size();
+    }
+    i = next;
+  }
+  return out;
+}
+
+// A data_proxy page's ETAG: weak, over the bytes that select its content (its records, or the selection and every
+// upstream body). Weak because the page header's AS_OF_MS / GENERATED_AT_MS move with every fetch while the records
+// do not, and a strong ETag promises identical bytes (RFC 9110 8.8.1).
+inline std::string pageEtag(const uint8_t* data, size_t size) { return "W/\"" + sha256_hex(data, size) + "\""; }
+
 inline std::string headerValue(const sdn::http::HttpRequest* htq, const char* name) {
   if (!htq->HEADERS()) return "";
   for (const sdn::http::HttpHeader* h : *htq->HEADERS()) {
@@ -332,7 +382,7 @@ inline bool queryFromHttp(const sdn::http::HttpRequest* htq, std::string_view so
     return refuse(refusal, 405, "method-not-allowed", method + " is not served (GET, HEAD or POST)");
   }
   if (!ok) return false;
-  out.ETAG = headerValue(htq, "if-none-match");
+  out.ETAG = ifNoneMatch(headerValue(htq, "if-none-match"));
   return true;
 }
 

@@ -20,6 +20,7 @@ import {
   nextCronOccurrence,
 } from "./cron.js";
 import { createBrowserEdgeShims } from "./browserEdgeShims.js";
+import { httpBatchConcurrency, httpTimeoutError, requestHttpBatch } from "./httpBatch.js";
 import {
   ADAPTER_CAPABILITIES,
   ADAPTER_OPERATIONS,
@@ -75,6 +76,7 @@ export const BrowserHostSupportedOperations = Object.freeze([
   "schedule.matches",
   "schedule.next",
   "http.request",
+  "http.request_batch",
   "websocket.exchange",
   "network.request",
   "filesystem.resolvePath",
@@ -488,6 +490,7 @@ export class BrowserHost {
     const cryptoApi = edgeShims.crypto;
     const wasmWallet = options.wasmWallet ?? null;
     const fetchImpl = edgeShims.fetch;
+    const batchConcurrency = httpBatchConcurrency(options.httpBatchConcurrency);
     const WebSocketImpl = edgeShims.WebSocket;
     const filesystem = edgeShims.filesystem;
     const networkAdapter = edgeShims.network;
@@ -573,8 +576,9 @@ export class BrowserHost {
           throw new Error("No fetch implementation is available for the browser host.");
         }
         const controller = new AbortController();
+        let timedOut = false;
         const timeout = params.timeoutMs
-          ? setTimeout(() => controller.abort(), params.timeoutMs)
+          ? setTimeout(() => { timedOut = true; controller.abort(); }, params.timeoutMs)
           : null;
         try {
           const response = await fetchImpl(params.url, {
@@ -597,9 +601,16 @@ export class BrowserHost {
             headers: Object.fromEntries(response.headers.entries()),
             body,
           };
+        } catch (error) {
+          throw timedOut ? httpTimeoutError(params.timeoutMs) : error;
         } finally {
           if (timeout) clearTimeout(timeout);
         }
+      },
+      // N requests, at most httpBatchConcurrency in flight, answered in request order (src/host/httpBatch.js)
+      requestBatch: async (params) => {
+        this.#assertCapability("http", "http.request_batch");
+        return requestHttpBatch(params?.requests, (request) => this.http.request(request), batchConcurrency);
       },
     });
 
@@ -1158,6 +1169,8 @@ export class BrowserHost {
         return this.schedule.next(params.expression, params.from);
       case "http.request":
         return this.http.request(params);
+      case "http.request_batch":
+        return this.http.requestBatch(params);
       case "websocket.exchange":
         return this.websocket.exchange(params);
       case "network.request":

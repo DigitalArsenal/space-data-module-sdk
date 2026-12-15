@@ -147,6 +147,25 @@ function sizePrefixed(chunks) {
   for (const c of chunks) { view.setUint32(at, c.length, true); out.set(c, at + 4); at += 4 + c.length; }
   return out;
 }
+const EMPTY = new Uint8Array(0);
+/** Raw port `port` as exactly `count` size-prefixed frames; a port left out is `count` empty frames unless required. */
+function framesOf(raw, port, count, required = false) {
+  const bytes = raw[port];
+  if (bytes === undefined) {
+    if (required) throw failed(`raw "${port}" is required`, "invalid-params");
+    return Array.from({ length: count }, () => EMPTY);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), frames = [];
+  for (let at = 0; at < bytes.length;) {
+    if (at + 4 > bytes.length) throw failed(`raw "${port}": a truncated size prefix`, "invalid-params");
+    const size = view.getUint32(at, true);
+    if (at + 4 + size > bytes.length) throw failed(`raw "${port}": a frame runs past the end`, "invalid-params");
+    frames.push(bytes.subarray(at + 4, at + 4 + size));
+    at += 4 + size;
+  }
+  if (frames.length !== count) throw failed(`raw "${port}" holds ${frames.length} frames for ${count} requests`, "invalid-params");
+  return frames;
+}
 const MAX_SAFE = 2 ** 53;
 /**
  * Raw "params" (FlatSQL's tagged parameter encoding) -> the handlers' tagged params ({t, v}): an i64 beyond 2^53
@@ -334,6 +353,36 @@ const ADAPTERS = {
       const body = bytesOf(v?.body) ?? new Uint8Array(0);
       if (params?.MAX_BYTES && body.length > Number(params.MAX_BYTES)) throw Object.assign(new Error(`HTTP body of ${body.length} bytes exceeds MAX_BYTES ${params.MAX_BYTES}`), { hostcallCode: "too-large" });
       return { result: { STATUS: v?.status ?? 0, RETRIEVED_MS: BigInt(Date.now()) }, raw: { url: String(v?.url ?? ""), headers: headersOut(v?.headers) ?? "", body } };
+    },
+  },
+  // N requests -> the host's requestBatch items, in request order (src/host/httpBatch.js); every raw port is N
+  // size-prefixed frames, "headers" / "body" left out when no request has one.
+  "http.request_batch": {
+    in: ({ lists, raw }) => {
+      const items = lists.requests ?? [];
+      if (items.length === 0) throw failed("http.request_batch needs at least one request on list \"requests\"", "invalid-params");
+      const urls = framesOf(raw, "url", items.length, true), headers = framesOf(raw, "headers", items.length), bodies = framesOf(raw, "body", items.length);
+      return {
+        requests: items.map((p, i) => ({
+          url: text(urls[i]), method: p?.METHOD || "GET", headers: headers[i].length ? headersIn(headers[i]) : undefined,
+          body: bodies[i].length ? bodies[i] : undefined, timeoutMs: p?.TIMEOUT_MS || undefined, responseType: "bytes",
+          redirect: p?.NO_REDIRECTS ? "manual" : "follow", maxBytes: p?.MAX_BYTES ? Number(p.MAX_BYTES) : undefined,
+        })),
+      };
+    },
+    out: (v, { lists }) => {
+      const items = Array.isArray(v) ? v : [];
+      if (items.length !== (lists.requests ?? []).length) throw failed(`http.request_batch answered ${items.length} of ${(lists.requests ?? []).length} requests`);
+      const responses = [], url = [], headers = [], body = [], error = [];
+      for (const item of items) {
+        const fault = item?.error;
+        responses.push(fit("HttpBatchResult", { STATUS: fault ? 0 : item?.status ?? 0, RETRIEVED_MS: BigInt(item?.retrievedMs ?? 0), ERROR_CODE: fault ? str(fault.code) : "" }));
+        url.push(textEncoder.encode(str(item?.url)));
+        headers.push(fault ? EMPTY : textEncoder.encode(headersOut(item?.headers) ?? ""));
+        body.push(fault ? EMPTY : bytesOf(item?.body) ?? EMPTY);
+        error.push(fault ? textEncoder.encode(str(fault.message)) : EMPTY);
+      }
+      return { lists: { responses }, raw: { url: sizePrefixed(url), headers: sizePrefixed(headers), body: sizePrefixed(body), error: sizePrefixed(error) } };
     },
   },
   "websocket.exchange": {

@@ -63,6 +63,20 @@ the browser, WasmEdge and the WasmEdge container. `CONTEXT` is how an answer fin
 `hostcap/http-request` echoes each request's `CONTEXT` in its response, in request order, all of one
 invocation's requests answered in one invocation.
 
+**Parallel fetches (`http.request_batch`, stack #2391).** An invocation carrying more than one request is one
+`http.request_batch` hostcall when the host serves it (`host.listOperations`), else one `http.request` per
+request; `sdm_http::fetch` (`#include "space_data_module_http.hpp"`) does both and builds every
+`HttpResponse` itself, so the bytes are the same either way and on every host. The host starts the requests
+in request order, at most its bound at a time (`httpBatchConcurrency`, default 8), each `TIMEOUT_MS` from
+its own start, and answers in request order whatever order the upstream finished in. A request that fails is
+still answered in place: `STATUS` 0, `ERROR` `<code>: <message>` (`timeout`, `too-large`, `not-authorized`,
+`invalid-params`, `failed`), its `CONTEXT` echoed.
+
+| `http.request_batch` | Frames |
+| --- | --- |
+| in | list `requests` (`HttpParams`, one per request); raw `url`, `headers`, `body`: N size-prefixed frames each (`headers` and `body` may be absent: N empty frames) |
+| out | list `responses` (`HttpBatchResult`: `STATUS`, `RETRIEVED_MS`, `ERROR_CODE` empty when answered); raw `url`, `headers`, `body`, `error`: N size-prefixed frames each, request order |
+
 `DATA_PROXY = 19` was appended to `PluginFamily` (`schemas/PluginManifest.fbs`). SDS has no
 `pluginCategory` for it yet, so the signed `$PLG` carries `DataSource` (stack #2386).
 
@@ -136,13 +150,22 @@ Numbers are canonical decimal: digits with no leading zero, `-` only on the epoc
 name, a repeated scalar, an empty value, a malformed number, escape or UTF-8 sequence is 400
 `invalid-query`, never ignored.
 
-**Headers.** `If-None-Match` becomes the request's `ETAG`; `foundation/http-respond` answers 304 when it
-equals the page's `ETAG`.
+**Headers.** `If-None-Match` becomes the request's `ETAG` (`sdm::proxy::ifNoneMatch`): `*`, or the field's
+entity-tags with `W/` dropped, joined by `", "`; a member that is not an entity-tag is left out. If-None-Match
+compares weakly (RFC 9110 13.1.2), so `foundation/http-respond` answers 304 when the page's `ETAG`, `W/`
+dropped, is one of them, or the field is `*`. An edge that compresses weakens a validator (Cloudflare sends
+`W/"x"` for `"x"`), and the 304 still comes.
+
+**The page ETAG is weak.** `sdm::proxy::pageEtag(bytes, size)` is `W/"<sha256>"` over the bytes that select
+the page's content: its records, or (a page assembled from several upstream answers) the selection and every
+upstream body. A strong ETag promises identical bytes (RFC 9110 8.8.1), and the page header's `AS_OF_MS`
+and `GENERATED_AT_MS` move with every fetch while the records do not; covering them would never revalidate,
+and leaving them out would drop the page's provenance. Two pages with one weak ETag carry the same records.
 
 **Validators are the module's.** The node sends the upstream exactly the headers the module's `HttpRequest`
 names and adds no validator of its own (sdn #409). The module carries the client's `$QRP` `ETAG` itself: in
 the upstream request's `CONTEXT` and back on `translate`'s `decision`, where `respond_query` compares it with
-the page `ETAG`. It never forwards it upstream: the page `ETAG` is the SHA-256 of the page's records, not an
+the page `ETAG`. It never forwards it upstream: the page `ETAG` is the weak SHA-256 of the page's records, not an
 upstream validator. A module that sends the upstream a conditional request of its own must answer the
 upstream's 304 from records it already holds, and a proxy holds none, so the template sends none: every
 upstream answer is a full body, and a second identical request gets the same records (the template's E2E
@@ -169,9 +192,16 @@ zero or absent values left out; every byte of a value percent-encoded as upper-c
 - **200**, `application/vnd.sdn.flatbuffers.stream`: one size-prefixed `$QRP` page header (KIND `Page`,
   `SCHEMA_NAME`, `FILE_IDENTIFIER`, `RECORD_COUNT`, `LIMIT`, `CURSOR`, `NEXT_CURSOR` (empty on the last page),
   `ETAG`, `AS_OF_MS` = when the upstream answered, `STORED` 0), then `RECORD_COUNT` size-prefixed records.
-- **304** when `If-None-Match` equals the page `ETAG`.
+- **304** when `If-None-Match` weakly matches the page `ETAG`, with that `etag`.
 - A `$QRP` KIND `Error` with its `HTTP_STATUS`: 400 `invalid-query` or `unsupported-filter`, 404 `not-found`
   or `no-route`, 405 `method-not-allowed`, 502 `upstream-failed` when the upstream did not answer usably.
+
+**Cache-Control.** A 200 or 304 carries none of its own: the node's source policy applies (`public,
+max-age=<REFRESH_CADENCE_S>, stale-while-revalidate, stale-if-error`). `respond_query` sets every other answer's:
+a deterministic refusal (400, 404, 405, 406, 410, 414) is `max-age=60`, the same request refused again for a
+minute; any other error (502 `upstream-failed`, 503, 422, 429, 401, 403, ...) is `no-store`, so no cache keeps
+it and a cached good page is what `stale-if-error` serves while the source is down. The node replaces its
+default with the flow's value on a data_proxy route.
 
 ## Fitting a source
 

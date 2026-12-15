@@ -296,6 +296,45 @@ const _HttpResult = class _HttpResult {
 __publicField(_HttpResult, "SIZE", 16);
 __publicField(_HttpResult, "ALIGN", 8);
 let HttpResult = _HttpResult;
+const _HttpBatchResult = class _HttpBatchResult {
+  constructor(buffer, offset = 0) {
+    __publicField(this, "buffer", buffer);
+    __publicField(this, "offset", offset);
+    __publicField(this, "view");
+    this.view = new DataView(buffer);
+  }
+  static fromPointer(buffer, offset = 0) {
+    return new _HttpBatchResult(buffer, offset);
+  }
+  sTATUS() {
+    return this.view.getInt32(this.offset + 4, true);
+  }
+  setSTATUS(value) {
+    this.view.setInt32(this.offset + 4, value, true);
+  }
+  rETRIEVED_MS() {
+    return this.view.getBigUint64(this.offset + 8, true);
+  }
+  setRETRIEVED_MS(value) {
+    this.view.setBigUint64(this.offset + 8, value, true);
+  }
+  hasERROR_CODE() {
+    return __readPresence(this.view, this.offset, 0);
+  }
+  setHasERROR_CODE(value) {
+    __writePresence(this.view, this.offset, 0, value);
+  }
+  eRROR_CODE() {
+    return __decodeString(this.view, this.offset + 16, 16);
+  }
+  setERROR_CODE(value) {
+    __encodeString(this.view, this.offset + 16, 16, value);
+    this.setHasERROR_CODE(true);
+  }
+};
+__publicField(_HttpBatchResult, "SIZE", 40);
+__publicField(_HttpBatchResult, "ALIGN", 8);
+let HttpBatchResult = _HttpBatchResult;
 const _StorageQueryParams = class _StorageQueryParams {
   constructor(buffer, offset = 0) {
     __publicField(this, "buffer", buffer);
@@ -3798,6 +3837,7 @@ export {
   FsParams,
   FsStat,
   HasCapabilityParams,
+  HttpBatchResult,
   HttpParams,
   HttpResult,
   IpfsLink,

@@ -46,6 +46,10 @@ probe flow, on its timer (the node's cadence, written as REFRESH_CADENCE_S)
 - Validators are the module's: the node sends the upstream exactly the headers `plan_request` names. The
   client's `If-None-Match` stays in the `$QRP` (`ETAG`, carried in the `CONTEXT` to `translate`'s decision) for
   `foundation/http-respond` to answer 304; it is never sent upstream, so every upstream answer is a full body.
+  `sdm::proxy::queryFromHttp` drops each tag's `W/` (If-None-Match compares weakly), and the page's own `ETAG`
+  is weak, `sdm::proxy::pageEtag` of the records: the header's `AS_OF_MS` / `GENERATED_AT_MS` move with every
+  fetch while the records do not. `http-respond` sets refusals' Cache-Control (`max-age=60`) and errors'
+  (`no-store`); the E2E checks both, and the 304s, on the responder's own `module.wasm`.
 - No clock, no host calls, no threads, no JSON at any port. Every time comes from the upstream answer's
   `RETRIEVED_MS`, so one `dist/isomorphic/module.wasm` gives byte-identical results in the browser and in
   WasmEdge.

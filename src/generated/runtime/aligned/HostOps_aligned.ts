@@ -324,6 +324,51 @@ export class HttpResult {
 
 }
 
+export class HttpBatchResult {
+  static readonly SIZE = 40;
+  static readonly ALIGN = 8;
+  static fromPointer(buffer: BufferLike, offset = 0): HttpBatchResult { return new HttpBatchResult(buffer, offset); }
+
+  readonly view: DataView;
+  constructor(public readonly buffer: BufferLike, public readonly offset = 0) {
+    this.view = new DataView(buffer);
+  }
+
+  sTATUS(): number {
+    return this.view.getInt32(this.offset + 4, true);
+  }
+
+  setSTATUS(value: number) {
+    this.view.setInt32(this.offset + 4, value, true);
+  }
+
+  rETRIEVED_MS(): bigint {
+    return this.view.getBigUint64(this.offset + 8, true);
+  }
+
+  setRETRIEVED_MS(value: bigint) {
+    this.view.setBigUint64(this.offset + 8, value, true);
+  }
+
+  hasERROR_CODE(): boolean {
+    return __readPresence(this.view, this.offset, 0);
+  }
+
+  setHasERROR_CODE(value: boolean) {
+    __writePresence(this.view, this.offset, 0, value);
+  }
+
+  eRROR_CODE(): string {
+    return __decodeString(this.view, this.offset + 16, 16);
+  }
+
+  setERROR_CODE(value: string) {
+    __encodeString(this.view, this.offset + 16, 16, value);
+    this.setHasERROR_CODE(true);
+  }
+
+}
+
 export class StorageQueryParams {
   static readonly SIZE = 348;
   static readonly ALIGN = 4;

@@ -63,6 +63,21 @@ table HttpResult {
   RETRIEVED_MS: uint64;
 }
 
+// http.request_batch: list "requests" (N HttpParams) and raw "url" / "headers" / "body", each N size-prefixed frames
+// (u32 little-endian length, then the bytes; "headers" / "body" may be left out when no request has one) -> list
+// "responses" (N HttpBatchResult) and raw "url" / "headers" / "body" / "error", N size-prefixed frames each. Item i
+// answers request i whatever the completion order; the host keeps at most its bound in flight, started in request
+// order, and a request's TIMEOUT_MS runs from its own start.
+
+/// One answer of http.request_batch, at its request's index. A request that failed before a status has STATUS 0 and
+/// ERROR_CODE set (its message on raw "error"); an HTTP status, 4xx and 5xx included, is an answer (ERROR_CODE empty).
+table HttpBatchResult {
+  STATUS: int32;
+  RETRIEVED_MS: uint64;
+  /// Empty when answered; else a hostcall error code (timeout, too-large, not-authorized, invalid-params, failed).
+  ERROR_CODE: string (aligned_max_length: 16);
+}
+
 // ---- storage -------------------------------------------------------------------------------------------------------
 
 table StorageQueryParams {

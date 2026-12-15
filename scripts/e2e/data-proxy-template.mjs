@@ -8,7 +8,9 @@
 //   compile of the scaffold's proxy flow and probe-timer flow
 //   ->  the scaffolded module's own E2E: validateArtifactWithStandards, signature, guest-link, browser ==
 //   WasmEdge byte parity at threads 1 and 4 (identical exit classes, a guest-error among them), deterministic
-//   translate on request/response fixture pairs, the request grammar from the SDK's canonical encoder.
+//   translate on request/response fixture pairs, the request grammar from the SDK's canonical encoder, and
+//   foundation/http-respond's answers to the module's outputs: 304 on a weak, listed or * If-None-Match,
+//   Cache-Control max-age=60 on refusals and no-store on an upstream failure (stack #2446).
 //
 // The scaffold is laid out as in space-data-network-modules (data-proxy/<name>/ in a git tree), with the
 // hostcap/http-request and foundation/http-respond its flows name read from that repository's origin/main in
@@ -163,6 +165,12 @@ try {
     await fs.mkdir(path.dirname(path.join(repo, p)), { recursive: true });
     await fs.writeFile(path.join(repo, p), blob.stdout);
   }
+  // The responder's module.wasm, for the scaffold E2E's respond stage (its 304s and Cache-Control).
+  const respondWasm = path.join(repo, "foundation/http-respond/dist/isomorphic/module.wasm");
+  const respondBlob = git(modulesRepo, ["show", `${ref}:foundation/http-respond/dist/isomorphic/module.wasm`]);
+  assert.equal(respondBlob.status, 0, `git show ${ref}:foundation/http-respond/dist/isomorphic/module.wasm`);
+  await fs.mkdir(path.dirname(respondWasm), { recursive: true });
+  await fs.writeFile(respondWasm, respondBlob.stdout);
   const sdkCli = path.join(sdkDir, "bin/space-data-module.js");
   const standardsRoot = path.join(moduleDir, "node_modules/spacedatastandards.org");
   for (const role of ["proxy", "probe"]) {
@@ -233,9 +241,11 @@ try {
     "under the records route, basePath /api/v1/source/<id>, a non-kebab id, no api) is refused and route \"/\" passes; " +
     "a repeated edge id is refused");
 
-  const e2e = run("scaffolded module E2E", npm, ["test", "--silent"], { cwd: moduleDir });
+  const e2e = run("scaffolded module E2E", npm, ["test", "--silent"], { cwd: moduleDir,
+    env: { ...process.env, SDM_HTTP_RESPOND_WASM: path.join(repo, "foundation/http-respond/dist/isomorphic/module.wasm") } });
   process.stdout.write(e2e);
   assert.match(e2e, /^E2E PASS$/m);
+  assert.match(e2e, /^PASS respond: /m, "foundation/http-respond's answers: the 304s and Cache-Control (stack #2446)");
   assert.match(e2e, /^PASS parity .*: browser == wasmedge /m, "the browser lane ran (esbuild from the SDK)");
 } catch (error) {
   console.error(`E2E FAIL (${stage}): ${error.message}`);

@@ -203,6 +203,17 @@ inline Response call(const char* op, const char* params_type, const Params& para
 /// Call an operation without a "params" record (clock.now, plugin.getConfig, filesystem.readFile with raw "path", ...).
 inline Response call(const char* op, std::initializer_list<Frame> frames = {}) { return call_frames(op, std::vector<Frame>(frames)); }
 
+/// Whether the host serves operation `op`: the SDK's capability check (host.listOperations; no grant needed) before an
+/// operation not every host has. A host that cannot list its operations serves none of them here.
+inline bool host_serves(std::string_view op) {
+  const Response r = call("host.listOperations");
+  const auto items = r.list<sdn::runtime::Aligned::TextValue>("items", "TextValue");
+  for (size_t i = 0; i < items.second; ++i) {
+    if (items.first[i].VALUE.str() == op) return true;
+  }
+  return false;
+}
+
 // ---- plugin.getConfig: the module's config as one ModuleConfig FlatBuffer (schemas/runtime/ModuleConfig.fbs, MCFG) --
 
 /// A read-only run of T in place (C++17 has no std::span).
