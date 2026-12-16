@@ -61,5 +61,5 @@ try {
     assert.equal(row.handle.schemaFileId, product.schemaFileId);
     await product.check(row.payload);
   }
-  console.log('SDK FLATSQL E2E PASS: binary chunks, durable row identity, dedupe, typed QRP, GJN, OMM/OCM source receipts, CAT product CIDs, failure propagation and reopen');
+  console.log('SDK FLATSQL E2E PASS: binary chunks, durable row identity, dedupe, typed QRP, GJN, OMM/OCM source receipts, CAT product CIDs, SRG prediction headers, failure propagation and reopen');
 } finally { await rows?.close(); await fs.rm(temp,{recursive:true,force:true}); }

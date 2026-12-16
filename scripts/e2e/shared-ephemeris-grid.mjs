@@ -950,10 +950,10 @@ async function main() {
 
     const lock = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
     const lockResolved = lock?.packages?.["node_modules/spacedatastandards.org"]?.resolved ?? "";
-    assert.match(
+    assert.equal(
       lockResolved,
-      /^https:\/\/registry\.npmjs\.org\/spacedatastandards\.org\/-\/spacedatastandards\.org-1\.294\.1\.tgz$/,
-      `package-lock.json must resolve spacedatastandards.org@1.294.1 from npm registry, got ${lockResolved}`,
+      `https://registry.npmjs.org/spacedatastandards.org/-/spacedatastandards.org-${pinned}.tgz`,
+      `package-lock.json must resolve spacedatastandards.org@${pinned} from npm registry, got ${lockResolved}`,
     );
 
     const catalog = await loadStandardsCatalog();
