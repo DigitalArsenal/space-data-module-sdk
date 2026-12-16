@@ -1,4 +1,4 @@
-// Exercise the packed runtime against the canonical CAT, OMM and OCM schemas.
+// Exercise the packed runtime against the canonical CAT, OMM, OCM and SRG schemas.
 // flatc produces synthetic binary fixtures. Independent generated readers
 // check the original catalog references and provenance after durable reopen.
 import assert from 'node:assert/strict';
@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { ByteBuffer } from 'flatbuffers';
+import { SRG } from 'spacedatastandards.org/lib/js/SRG/SRG.js';
 import { CAT } from 'spacedatastandards.org/lib/js/CAT/CAT.js';
 import { catalogProductKind } from 'spacedatastandards.org/lib/js/CAT/catalogProductKind.js';
 import { meanElementSource } from 'spacedatastandards.org/lib/js/OCM/meanElementSource.js';
@@ -126,6 +127,47 @@ export async function catalogFixtures(flatc, createCidV1Raw) {
       },
     });
   }
+  const srg = await schemaFor(flatc, 'SRG');
+  schemas.push(srg.spec);
+  const resource = (name) => ({
+    SOURCE_ID: 'example', RESOURCE_ID: name, URL: 'https://example.org/' + name,
+  });
+  const prediction = { AGENCY: 'EXM', ILRS_ID: '0012345' };
+  const queue = [
+    { ...resource('ordinary.oem'), FORMAT: 'oem' },
+    { ...resource('dated.cpf'), FORMAT: 'cpf',
+      COVERAGE: { TEMPORAL: { START_EPOCH: epoch, END_EPOCH: asOf } },
+      CPF2_PREDICTION: { ...prediction, EPHEMERIS_SEQUENCE: 348, DAILY_SEQUENCE: 0 } },
+    { ...resource('unknown.cpf'), FORMAT: 'cpf', CPF2_PREDICTION: prediction },
+  ];
+  const frame = srg.encode({ RESOURCES: queue });
+  products.push({
+    frame, schemaFileId: srg.spec.fileIdentifier,
+    async check(payload) {
+      assert.deepEqual(payload, frame.slice(4));
+      const restored = SRG.getRootAsSRG(new ByteBuffer(payload));
+      assert.equal(restored.resourcesLength(), queue.length);
+      for (const [index, expected] of queue.entries()) {
+        const item = restored.RESOURCES(index);
+        for (const field of ['SOURCE_ID', 'RESOURCE_ID', 'URL', 'FORMAT']) {
+          assert.equal(item[field](), expected[field]);
+        }
+        const header = item.CPF2_PREDICTION();
+        if (!expected.CPF2_PREDICTION) {
+          assert.equal(header, null);
+          continue;
+        }
+        const cpf = expected.CPF2_PREDICTION;
+        assert.equal(header.AGENCY(), cpf.AGENCY);
+        assert.equal(header.ILRS_ID(), cpf.ILRS_ID);
+        assert.equal(header.EPHEMERIS_SEQUENCE(), cpf.EPHEMERIS_SEQUENCE ?? -1);
+        assert.equal(header.DAILY_SEQUENCE(), cpf.DAILY_SEQUENCE ?? -1);
+      }
+      const span = restored.RESOURCES(1).COVERAGE().TEMPORAL();
+      assert.equal(span.START_EPOCH(), epoch);
+      assert.equal(span.END_EPOCH(), asOf);
+    },
+  });
   return { schemas, products };
 }
 
