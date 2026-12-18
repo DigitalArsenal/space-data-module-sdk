@@ -5,25 +5,23 @@ module authors can borrow from.
 
 ## Verification Recipes
 
+Everything here is end to end: a built module, through the public API, in a
+real runtime (browser, WasmEdge, Docker, or the Node host). Unit tests were
+removed (DigitalArsenal/spacedatanetwork-stack#2922).
+
 - Always run:
-  - `npm test`
+  - `npm test` (the pre-publish guard)
   - `npm run check:compliance`
-- Manifest/compiler/compliance changes:
-  - `node --test test/module-sdk.test.js test/compliance.test.js`
-- Host ABI, Node host, browser harness, or isomorphic loader changes:
-  - `node --test test/node-host.test.js test/host-abi.test.js`
-  - `node --test test/browser-harness.test.js test/isomorphic-loader.test.js`
-- Bundle changes:
-  - `node --test test/module-bundle.test.js test/module-bundle-vectors.test.js test/module-bundle-cli.test.js test/deployment-plan.test.js test/transport-records.test.js`
+- Browser and WasmEdge harnesses, isomorphic loading:
+  - `node --test test/browser-harness.test.js test/isomorphic-loader.test.js test/isomorphic-wasmedge-hostcall.test.js`
 - Runtime-host or binary stream changes:
-  - `npm run test:stream-ingest`
   - `npm run test:module-stream`
-  - `node --test test/flatsql-local-node.test.js`
+- Parity across runtimes:
+  - `npm run test:parity-tri-lane`, `npm run test:parity-gate-lanes`,
+    `npm run test:runtime-matrix`
 
 ## Env-Gated Suites
 
-- `SPACE_DATA_MODULE_SDK_ENABLE_1GB_STREAM_TEST=1` enables the host-owned
-  1 GiB stream benchmark.
 - `SPACE_DATA_MODULE_SDK_ENABLE_1GB_MODULE_STREAM_TEST=1` enables the resident-
   module 1 GiB stream benchmark.
 - `SPACE_DATA_MODULE_SDK_ENABLE_WASMEDGE_PARITY=1` enables browser/WasmEdge

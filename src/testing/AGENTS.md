@@ -40,10 +40,7 @@ The browser runtime surfaces moved OUT of here and into `src/host/`:
 | `toLoadableWasmBytes` | `bundle/artifactBytes.js` (`./bundle`) |
 
 `./testing/browser` survives as `browser.js`, a pure re-export shim of those
-runtime surfaces and nothing else. Both guards
-(`test/browser-reachable-node-builtins.test.js`,
-`test/browser-bundle-node-builtins.test.js`) enforce this with no exception
-list; the second one bundles the artifact and greps it.
+runtime surfaces and nothing else. It must not reach Node builtins.
 
 ## Key Files To Read
 

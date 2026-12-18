@@ -13,8 +13,6 @@ signing helpers used by compliant module distribution.
 
 - `src/transport`
 - `src/deployment`
-- `test/transport-records.test.js`
-- `test/deployment-plan.test.js`
 
 ## Note
 
