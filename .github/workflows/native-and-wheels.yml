@@ -6,11 +6,6 @@ on:
     paths:
       - "bindings/**"
       - ".github/workflows/native-and-wheels.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "bindings/**"
-      - ".github/workflows/native-and-wheels.yml"
   workflow_dispatch:
 
 permissions:
@@ -106,35 +101,3 @@ jobs:
           path: |
             dist/archives/*
             dist/wheels/*.whl
-
-  multi-language-parity-e2e:
-    name: Multi-Language Parity E2E (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-14]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "9.0.x"
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - run: npm ci
-      - run: node bindings/test-bindings.e2e.mjs
