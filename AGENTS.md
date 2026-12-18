@@ -135,55 +135,20 @@ Every compliant module produced here should satisfy all of the following:
 
 ## Verification Recipes
 
-Run these when you need confidence that your module or a deliberate SDK contract
-change is correct:
+The SDK is tested end to end only: built modules, through the public API, in a
+real runtime (DigitalArsenal/spacedatanetwork-stack#2922). Unit tests were
+removed, and no workflow runs tests; run these by hand.
 
 - Always run:
-  - `npm test`
+  - `npm test` (the pre-publish guard: the FlatSQL release E2E and the
+    signature tests)
   - `npm run check:compliance`
-
-`npm test` runs `node --test --test-concurrency=2`. Read this before touching
-it, because the obvious reading of that bound is WRONG and was mine:
-
-`npm test` has never COMPLETED on a GitHub hosted runner. Every run so far ends
-`##[error]The runner has received a shutdown signal`, partway through, with no
-error of any kind in the log and the remaining files never executed — so a red
-CI job here may mean "some tests failed" or may mean "the verdict was never
-reached", and the two look nothing alike. Check for that line before believing
-a failure list.
-
-What is MEASURED, so nobody re-derives it:
-
-- The death is DETERMINISTIC, not an infra flake: two runs of the same commit
-  (30595826717 and its rerun) both stopped immediately after the same test,
-  `direct invoke ABI rejects unsupported declared input frame types`, at 5m33s
-  and 5m53s of `npm test`.
-- It is NOT memory. A vendored emception (a full LLVM compiled to wasm) plateaus
-  at 1.62 GB RSS per process and does NOT grow across repeated compiles (8
-  sequential compiles in one process: 1.52 → 1.62 GB), so at this bound the peak
-  is ~3.3 GB on a 16 GB public-repo runner.
-- The bound is therefore NOT the cure. It moved the stopping point (test 301 at
-  the default concurrency, test 336 at 2) without changing the outcome. It is
-  kept because a 4-vCPU runner has no business running one wasm-LLVM per core,
-  and it is honest about being a mitigation, not a fix.
-
-Tracked as `sdk-ci-runner-shutdown-mid-suite`. Until that is closed, CI cannot
-prove the suite green and the tag-triggered publish gate — which runs the same
-`npm test` — cannot pass.
-- If you changed manifest rules, compliance, compiler behavior, or standards
-  validation:
-  - `node --test test/module-sdk.test.js test/compliance.test.js`
-- If you changed bundle or single-file packaging behavior:
-  - `node --test test/module-bundle.test.js test/module-bundle-vectors.test.js test/module-bundle-cli.test.js test/deployment-plan.test.js test/transport-records.test.js`
-  - `npm run generate:vectors` when bundle vectors change
-- If you changed host capabilities, Node host behavior, browser/WasmEdge
-  portability, or the sync host ABI:
-  - `node --test test/node-host.test.js test/host-abi.test.js test/browser-host.test.js test/browser-module-harness.test.js test/testing-harness.test.js`
-  - `node --test test/browser-harness.test.js test/isomorphic-loader.test.js`
-- If you changed runtime-host storage or FlatBuffer streaming helpers:
-  - `npm run test:stream-ingest`
-  - `npm run test:module-stream`
-  - `node --test test/flatsql-local-node.test.js`
+- Browser/WasmEdge parity: `npm run gate:parity` (the stack check runs
+  `parity-gate --lanes browser,wasmedge-native` when `src/`, `bin/` or
+  `package.json` change).
+- Scenario E2Es: `scripts/e2e/*.mjs`, `test/*.e2e.mjs` and the real-runtime
+  suites listed in `test/AGENTS.md`.
+- `npm run generate:vectors` when bundle vectors change.
 
 ## Practical Entry Points For Authors
 

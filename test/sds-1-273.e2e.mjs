@@ -6,8 +6,10 @@ const pinned = JSON.parse(readFileSync(new URL("../package.json", import.meta.ur
 const installed = JSON.parse(
   readFileSync(new URL("../node_modules/spacedatastandards.org/package.json", import.meta.url), "utf8"),
 ).version;
-assert.equal(pinned, "1.279.0");
-assert.equal(installed, "1.279.0");
+// The fields below arrived in SDS 1.273; the SDK's exact pin is asserted by pqc-module-sdk.e2e.mjs.
+const atLeast = (version, floor) => version.split(".").map(Number).reduce((cmp, part, i) => cmp || part - floor[i], 0) >= 0;
+assert.equal(installed, pinned, "the installed spacedatastandards.org is the pinned one");
+assert.ok(atLeast(pinned, [1, 273, 0]), `spacedatastandards.org ${pinned} has the 1.273 fields`);
 console.log(`PASS: spacedatastandards.org pinned ${pinned}, installed ${installed}`);
 
 const met = await import("spacedatastandards.org/lib/js/MET/main.js");
