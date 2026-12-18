@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.2
+
+Use Space Data Standards 1.346.0 for the SDK and newly generated modules (stack #2901). `$LAM` 1.100.4 places hazard areas per polygon (`lamHazardArea.POLYGONS`). The space-data-network node and sdn-js can move to the same standards (stack #2898).
+
 ## 0.22.1
 
 Use Space Data Standards 1.344.0 for the SDK and newly generated modules. The SRG resource queue can carry a CPF 2 prediction agency, ILRS identifier and sequence numbers. The installed FlatSQL check verifies ordinary resources alongside CPF predictions and distinguishes a daily sequence of zero from an absent value.
