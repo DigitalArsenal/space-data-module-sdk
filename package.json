@@ -1,6 +1,6 @@
 {
   "name": "space-data-module-sdk",
-  "version": "0.22.2",
+  "version": "0.23.0",
   "license": "Apache-2.0",
   "description": "Module SDK for building, validating, signing, and deploying WebAssembly modules on the Space Data Network.",
   "type": "module",
@@ -63,6 +63,7 @@
       "default": "./src/host/isomorphicLoader.js"
     },
     "./host/browser-module": "./src/host/browserModuleHarness.js",
+    "./host/language-bridge": "./src/host/languageBridge.js",
     "./host/abi": "./src/host/abi.js",
     "./host/runtime-target-gate": "./src/host/runtimeTargetGate.js",
     "./host/node-builtin": "./src/host/nodeBuiltinSpecifier.js",
@@ -123,6 +124,7 @@
     "generate:vectors": "node ./examples/single-file-bundle/generate-vectors.mjs",
     "prepublishOnly": "npm test && npm run check:compliance && npm run check:generated-bindings",
     "e2e:shared-ephemeris-grid": "node scripts/e2e/shared-ephemeris-grid.mjs",
+    "e2e:language-bridge": "node scripts/e2e/language-bridge.mjs",
     "e2e:http-request-batch": "node scripts/e2e/http-request-batch.mjs",
     "e2e:flow-ingress-queued": "node scripts/e2e/flow-ingress-queued.mjs",
     "playground:build": "node ./playground/build.mjs",

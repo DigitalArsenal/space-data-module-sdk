@@ -923,6 +923,24 @@ export async function createBrowserModuleHarness(options = {}) {
     return decodePluginInvokeResponse(responseBytes);
   }
 
+  // The direct surface never suspends: the same call as invokeDirect without a
+  // promise, for runtimes that cannot await (Python in Pyodide on WebKit).
+  function invokeDirectSync(request) {
+    if (surface !== "direct") {
+      throw new Error(
+        "Browser module harness sync invoke requires the direct surface.",
+      );
+    }
+    if (request?.externalArena !== undefined) {
+      throw new Error(
+        "Browser module harness sync invoke does not take externalArena.",
+      );
+    }
+    return decodePluginInvokeResponse(
+      invokeDirectRaw(encodePluginInvokeRequest(request)),
+    );
+  }
+
   async function invoke(request) {
     if (request?.externalArena !== undefined && surface === "direct") {
       return invokeDirect(request);
@@ -989,6 +1007,7 @@ export async function createBrowserModuleHarness(options = {}) {
     },
     callHost,
     invokeDirect,
+    invokeDirectSync,
     invoke,
     invokeRaw,
     readManifest,

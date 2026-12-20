@@ -11,6 +11,7 @@ export * from "./runtime-host/index.js";
 export * from "./host/browserHost.js";
 export * from "./host/browserEdgeShims.js";
 export * from "./host/wasiShim.js";
+export * from "./host/languageBridge.js";
 export * from "./host/abi.js";
 export * from "./host/sabHostcallChannel.js";
 export * from "./host/timerDriver.js";
