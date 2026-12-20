@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+### Language bridge: user code in any language calls a module through the invoke ABI (stack #3280, #3283)
+
+- **`space-data-module-sdk/host/language-bridge`** (also from the browser entry): `describeModuleSurface(manifest)` lists a module's methods with their ports and SDS type refs as plain data; `createLanguageBridge(harness)` gives `call(methodId, {portId: bytes})` and `callSync(...)`, returning `{statusCode, errorCode, errorMessage, outputs: {portId: [bytes]}}`. Only SDS FlatBuffer bytes cross.
+- **`harness.invokeDirectSync(request)`** on the browser harness: the direct surface never suspends, so runtimes that cannot await (Python in Pyodide, no JSPI on WebKit) call a module synchronously.
+- Additive. E2E: `npm run e2e:language-bridge`.
+
 ## 0.22.2
 
 Use Space Data Standards 1.346.0 for the SDK and newly generated modules (stack #2901). `$LAM` 1.100.4 places hazard areas per polygon (`lamHazardArea.POLYGONS`). The space-data-network node and sdn-js can move to the same standards (stack #2898).
