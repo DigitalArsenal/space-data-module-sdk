@@ -126,6 +126,8 @@ const pluginTypeByName = Object.freeze({
   analysis: pluginCategory.Analysis,
   datasource: pluginCategory.DataSource,
   data_source: pluginCategory.DataSource,
+  dataproxy: pluginCategory.DataProxy,
+  data_proxy: pluginCategory.DataProxy,
   ew: pluginCategory.EW,
   comms: pluginCategory.Comms,
   physics: pluginCategory.Physics,

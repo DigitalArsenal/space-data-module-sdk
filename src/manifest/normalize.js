@@ -62,12 +62,10 @@ export const PluginFamilyNames = Object.freeze(
  * so this mapping is BY NAME and must stay explicit. Never convert one enum to
  * the other numerically.
  *
- * Three entries have no 1:1 SDS member and are recorded honestly rather than
- * hidden. The first two are filed in graph/tasks/sds-plugin-category-projection-gaps.md,
- * the third as DigitalArsenal/spacedatanetwork-stack#2386:
+ * Two entries have no 1:1 SDS member and are recorded honestly rather than
+ * hidden (filed in graph/tasks/sds-plugin-category-projection-gaps.md):
  *   - ORBIT_DETERMINATION → Analysis (SDS has no OD category yet)
  *   - SDF, BRIDGE         → Analysis / Infrastructure (SDK-local concepts)
- *   - DATA_PROXY          → DataSource (SDS has no pass-through proxy category yet)
  */
 export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.SENSOR]: "Sensor",
@@ -89,7 +87,7 @@ export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.EXPORTER]: "Exporter",
   [PluginFamily.PUBLISHER]: "Publisher",
   [PluginFamily.BASILISK]: "Basilisk",
-  [PluginFamily.DATA_PROXY]: "DataSource",
+  [PluginFamily.DATA_PROXY]: "DataProxy",
 });
 
 const PluginFamilyValues = Object.freeze(
