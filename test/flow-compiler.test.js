@@ -6,7 +6,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -14,6 +14,7 @@ import {
   compileModuleFromSource,
   ModuleThreadModel,
 } from "../src/compiler/compileModule.js";
+import { writeGuestLinkFiles } from "../src/compiler/guestLinkFiles.js";
 import {
   analyzeWasmThreadFeatures,
   assertPthreadArtifact,
@@ -26,6 +27,7 @@ import {
   checkFlowProgram,
   compileFlowProgram,
   encodeFlowDocumentProgram,
+  resolveFlowDependencies,
 } from "../src/flow/flowCompiler.js";
 import { decodeFlowProgram } from "../src/flow/flowCodec.js";
 import { createFlowRuntimeHost } from "../src/flow/flowRuntimeHost.js";
@@ -2023,6 +2025,218 @@ test("flow compile routes an all-wasi guest set through the wasi-threads linker"
     ),
     "flow runtime requires the imported shared memory to be re-exported",
   );
+});
+
+function readWasmInitialStackPointer(wasmBytes) {
+  let pos = 8;
+  const readULEB = () => {
+    let result = 0;
+    let shift = 0;
+    while (true) {
+      const byte = wasmBytes[pos++];
+      result |= (byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) return result >>> 0;
+      shift += 7;
+    }
+  };
+  const readSLEB = () => {
+    let result = 0;
+    let shift = 0;
+    while (true) {
+      const byte = wasmBytes[pos++];
+      result |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) {
+        if (shift < 32 && (byte & 0x40)) result |= ~0 << shift;
+        return result;
+      }
+    }
+  };
+  while (pos < wasmBytes.length) {
+    const sectionId = wasmBytes[pos++];
+    const length = readULEB();
+    const end = pos + length;
+    if (sectionId === 6) {
+      const count = readULEB();
+      for (let i = 0; i < count; i += 1) {
+        const valtype = wasmBytes[pos++];
+        const mut = wasmBytes[pos++];
+        const op = wasmBytes[pos++];
+        let initVal = null;
+        if (op === 0x41) {
+          initVal = readSLEB();
+        }
+        while (wasmBytes[pos] !== 0x0b && pos < end) pos += 1;
+        pos += 1;
+        if (i === 0 && valtype === 0x7f && mut === 1) return initVal;
+      }
+    }
+    pos = end;
+  }
+  return null;
+}
+
+test("flow compile propagates dependency stackSize and honors flow-level stackSize override (wasi-threads + wasi-sequential)", async (t) => {
+  if (!wasiThreadsAvailable()) {
+    t.skip("wasi-threads toolchain (wasm32-wasip1-threads) is not available.");
+    return;
+  }
+
+  const makeDeepFrameSource = (threaded) =>
+    '#include <cstdint>\n' +
+    (threaded ? '#include <atomic>\n#include <thread>\n' : '') +
+    '__attribute__((noinline)) static int touch_deep_frame(int seed) {\n' +
+    '  volatile uint8_t scratch[96 * 1024];\n' +
+    '  scratch[0] = static_cast<uint8_t>(seed & 0xff);\n' +
+    '  scratch[sizeof(scratch) - 1] = static_cast<uint8_t>((seed + 7) & 0xff);\n' +
+    '  return (scratch[sizeof(scratch) - 1] - scratch[0]) == 7 ? 0 : 1;\n' +
+    '}\n' +
+    'extern "C" int deep_stack_work(void) {\n' +
+    (threaded
+      ? '  volatile bool spawn = false;\n' +
+        '  if (spawn) {\n' +
+        '    std::atomic<int> v{0};\n' +
+        '    std::thread worker([&]{ v.fetch_add(1, std::memory_order_seq_cst); });\n' +
+        '    worker.join();\n' +
+        '  }\n'
+      : '') +
+    '  return touch_deep_frame(42);\n' +
+    '}\n';
+
+  for (const [label, threadModel, extraManifest] of [
+    ["wasi-threads", ModuleThreadModel.WASI_THREADS, {}],
+    [
+      "wasi-sequential",
+      ModuleThreadModel.WASI_SEQUENTIAL,
+      {
+        sequentialJustification: {
+          kind: "caller-level-parallelism",
+          detail: "Single bounded frame check per invocation.",
+        },
+      },
+    ],
+  ]) {
+    const manifest = {
+      pluginId: `test.deep-stack.${label.replace(/-/g, "_")}`,
+      name: `Deep stack ${label}`,
+      version: "1.0.0",
+      pluginFamily: "analysis",
+      capabilities: [],
+      externalInterfaces: [],
+      invokeSurfaces: ["direct"],
+      runtimeTargets: ["wasmedge"],
+      ...extraManifest,
+      methods: [
+        {
+          methodId: "deep_stack_work",
+          displayName: "Deep stack work",
+          inputPorts: [
+            port("request", {
+              typeSets: [typedTypeSet("request", "Request.fbs", "RQST")],
+            }),
+          ],
+          outputPorts: [],
+          maxBatch: 1,
+          drainPolicy: "single-shot",
+        },
+      ],
+      schemasUsed: [],
+      abiVersion: 1,
+    };
+
+    const pkgDir = await mkdtemp(path.join(os.tmpdir(), `sdm-flow-stack-${label}-`));
+    t.after(() => rm(pkgDir, { recursive: true, force: true }));
+    await mkdir(path.join(pkgDir, "dist", "isomorphic"), { recursive: true });
+    await writeFile(path.join(pkgDir, "plugin-manifest.json"), JSON.stringify(manifest, null, 2));
+
+    const compilation = await compileModuleFromSource({
+      manifest,
+      sourceCode: makeDeepFrameSource(threadModel === ModuleThreadModel.WASI_THREADS),
+      language: "c++",
+      threadModel,
+      stackSize: 262144,
+      outputPath: path.join(pkgDir, "dist", "isomorphic", "module.wasm"),
+      catalog: catalogForManifests(manifest),
+    });
+    assert.equal(compilation.guestLink.stackSize, 262144, `${label}: guestLink.stackSize`);
+    const writtenMeta = await writeGuestLinkFiles(
+      compilation,
+      path.join(pkgDir, "dist", "guest-link"),
+    );
+    assert.equal(writtenMeta.stackSize, 262144, `${label}: guest-link/metadata.json stackSize`);
+
+    const resolvedDeps = await resolveFlowDependencies({ depsPath: pkgDir });
+    const dep = resolvedDeps.get(manifest.pluginId);
+    assert.equal(dep?.guestLink?.metadata?.stackSize, 262144, `${label}: resolved metadata.stackSize`);
+
+    const flow = singleNodeFlow(dep, { capabilities: [] });
+    const propagated = await compileFlowProgram({
+      flow,
+      dependencies: resolvedDeps,
+      catalog: catalogForManifests(manifest),
+    });
+    assert.equal(propagated.artifact.stackSize, 262144, `${label}: artifact.stackSize`);
+    assert.equal(
+      readWasmInitialStackPointer(propagated.wasmBytes),
+      262144,
+      `${label}: emitted flow global[0] stack pointer matches propagated 256 KiB`,
+    );
+
+    // Execute the composed flow end-to-end: a 96 KiB frame traps on 64 KiB and passes on 256 KiB.
+    const host = await createFlowRuntimeHost({
+      wasmSource: propagated.wasmBytes,
+      manifest: propagated.manifest,
+      runtimeTarget: null,
+      extraImports:
+        threadModel === ModuleThreadModel.WASI_THREADS
+          ? {
+              env: {
+                memory: new WebAssembly.Memory({
+                  initial: 256,
+                  maximum: 32768,
+                  shared: true,
+                }),
+              },
+              wasi: { "thread-spawn": () => -1 },
+            }
+          : undefined,
+    });
+    host.enqueueTriggerFrame(0, {
+      bytes: new Uint8Array([0, 0, 0, 0, 0x52, 0x51, 0x53, 0x54]),
+      portId: "request",
+      typeRef: { schemaName: "Request.fbs", fileIdentifier: "RQST", wireFormat: "flatbuffer" },
+    });
+    await host.drain({}, { maxIterations: 8 });
+    const nodeState = host.getNodeState(0);
+    assert.equal(Number(nodeState.invocationCount), 1, `${label}: node invoked once`);
+    assert.equal(nodeState.lastStatus, 0, `${label}: 96 KiB frame ran cleanly without trapping`);
+
+    // Explicit flow-level stackSize override raises the stack above the dependency's 256 KiB.
+    if (threadModel === ModuleThreadModel.WASI_THREADS) {
+      const overridden = await compileFlowProgram({
+        flow,
+        dependencies: resolvedDeps,
+        catalog: catalogForManifests(manifest),
+        stackSize: 524288,
+      });
+      assert.equal(overridden.artifact.stackSize, 524288, "flow-level stackSize override in artifact");
+      assert.equal(
+        readWasmInitialStackPointer(overridden.wasmBytes),
+        524288,
+        "emitted flow global[0] stack pointer honors flow-level 512 KiB override",
+      );
+      await assert.rejects(
+        () =>
+          compileFlowProgram({
+            flow,
+            dependencies: resolvedDeps,
+            catalog: catalogForManifests(manifest),
+            stackSize: 70001,
+          }),
+        /multiple of 16/i,
+      );
+    }
+  }
 });
 
 test("flow check fails on an unknown plugin", () => {

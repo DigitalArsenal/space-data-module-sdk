@@ -1513,6 +1513,8 @@ export interface GuestLinkArtifact {
   capabilities: string[];
   /** Present (true) only for a module that uses WebAssembly SIMD, declared with `simd128: true` or not. */
   simd128?: true;
+  /** Present only when the module declared an explicit link-time stack size in bytes. */
+  stackSize?: number;
   objectBytes: Uint8Array;
   /** Present when the compile linked source or prebuilt libraries. */
   libraries?: GuestLinkLibrary[];
@@ -1606,6 +1608,8 @@ export function compileModuleFromSource(options: {
   sharedMemory?: boolean;
   initialMemoryBytes?: number;
   maximumMemoryBytes?: number;
+  /** Explicit wasm shadow stack size in bytes (multiple of 16, 64 KiB..1 GiB). */
+  stackSize?: number;
   emscriptenRoot?: string;
   allowUndefinedImports?: boolean;
   guestLinkCapabilities?: string[];

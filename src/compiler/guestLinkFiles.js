@@ -58,6 +58,7 @@ export async function writeGuestLinkFiles(compilation, dir, metadata = {}) {
     methodSymbols: guestLink.methodSymbols,
     ...(libraryEntries.length > 0 ? { libraries: libraryEntries } : {}),
     ...(guestLink.simd128 === true ? { simd128: true } : {}),
+    ...(guestLink.stackSize != null ? { stackSize: guestLink.stackSize } : {}),
     ...metadata,
   };
   // The SDK's one canonical writer of this metadata (the guest-link bundle entry

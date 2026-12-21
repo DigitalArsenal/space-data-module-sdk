@@ -48,6 +48,7 @@ import {
 } from "node:fs/promises";
 
 import { generateEmbeddedManifestSource } from "../embeddedManifest.js";
+import { resolveStackSize } from "../compiler/compileModule.js";
 import { generateInvokeSupportHeader } from "../compiler/invokeGlue.js";
 import { getEmceptionCompileIdentity, runWithEmceptionLock } from "../compiler/emceptionNode.js";
 import {
@@ -3280,7 +3281,33 @@ export function generateFlowTables({ flow, check, dependencies }) {
 // Compilation — flow compile (thread-model-matched monolithic link)
 // ---------------------------------------------------------------------------
 
-async function linkFlowArtifactWithEmception({ runtimeSource, invokeHeader, generatedInc, manifestSource, programSource, dependencyObjects, engineLinked = false }) {
+const DEFAULT_WASM_STACK_SIZE_BYTES = 64 * 1024;
+
+function resolveFlowStackSize({ stackSize, linkedDependencies }) {
+  let effective = resolveStackSize(stackSize);
+  for (const dependency of linkedDependencies ?? []) {
+    const raw =
+      dependency.guestLink?.metadata?.stackSize ??
+      dependency.guestLink?.stackSize ??
+      null;
+    if (raw === undefined || raw === null) continue;
+    let depStack;
+    try {
+      depStack = resolveStackSize(raw);
+    } catch (error) {
+      throw new Error(
+        `Invalid guestLink stackSize on dependency "${dependency.pluginId}": ${error.message}`,
+        { cause: error },
+      );
+    }
+    if (depStack !== null && (effective === null || depStack > effective)) {
+      effective = depStack;
+    }
+  }
+  return effective;
+}
+
+async function linkFlowArtifactWithEmception({ runtimeSource, invokeHeader, generatedInc, manifestSource, programSource, dependencyObjects, engineLinked = false, stackSize = null }) {
   return runWithEmceptionLock(async (emception) => {
     const workDir = "/working/space-data-module-flow-compile";
     const write = (name, content) => emception.writeFile(`${workDir}/${name}`, content);
@@ -3314,10 +3341,14 @@ async function linkFlowArtifactWithEmception({ runtimeSource, invokeHeader, gene
         ? [...FLOW_ARTIFACT_EXPORTS, ...FLOW_LINKED_EXPORTS]
         : FLOW_ARTIFACT_EXPORTS;
       const exportArgs = exportSymbols.map((symbol) => `-Wl,--export=${symbol}`).join(" ");
+      const stackArg =
+        stackSize !== null && stackSize > DEFAULT_WASM_STACK_SIZE_BYTES
+          ? ` -Wl,-z,stack-size=${stackSize}`
+          : "";
       const linkCommand =
         `em++ ${workDir}/flow_runtime.o ${workDir}/flow-manifest-exports.o ${workDir}/flow-program-exports.o ` +
         `${objectPaths.join(" ")} -O3 -s STANDALONE_WASM=1 -s ALLOW_MEMORY_GROWTH=1 ` +
-        `-s ERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--allow-undefined --no-entry ${exportArgs} ` +
+        `-s ERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--allow-undefined --no-entry${stackArg} ${exportArgs} ` +
         `-o ${workDir}/flow.wasm`;
 
       for (const command of [...compileCommands, linkCommand]) {
@@ -3369,6 +3400,7 @@ async function linkFlowArtifactWithWasiThreads({
   dependencyObjects,
   engineLinked = false,
   sequential = false,
+  stackSize = null,
 }) {
   const toolchain = resolveWasiThreadsToolchain();
   const workDir = await mkdtemp(
@@ -3440,6 +3472,9 @@ async function linkFlowArtifactWithWasiThreads({
       ...(sequential
         ? ["-mbulk-memory", "-Wl,--initial-memory=16777216", "-Wl,--max-memory=2147483648"]
         : PTHREAD_FINAL_LINK_FLAGS),
+      ...(stackSize !== null && stackSize > DEFAULT_WASM_STACK_SIZE_BYTES
+        ? [`-Wl,-z,stack-size=${stackSize}`]
+        : []),
       "-Wl,--export-memory",
       "-Wl,--allow-undefined",
       ...exportSymbols.map((symbol) => `-Wl,--export=${symbol}`),
@@ -3492,6 +3527,9 @@ async function linkFlowArtifactCached(link, threadModel, inputs) {
     threadModel,
     engineLinked: Boolean(inputs.engineLinked),
     sequential: Boolean(inputs.sequential),
+    ...(inputs.stackSize !== null && inputs.stackSize > DEFAULT_WASM_STACK_SIZE_BYTES
+      ? { stackSize: inputs.stackSize }
+      : {}),
     sources: digestFiles({
       "flow_runtime.cpp": inputs.runtimeSource,
       "space_data_module_invoke.h": inputs.invokeHeader,
@@ -3520,6 +3558,7 @@ export async function compileFlowProgram({
   catalog,
   standardsRoot,
   allowTestSigner = false,
+  stackSize,
 }) {
   const check = checkFlowProgram({ flow, dependencies });
   if (!check.ok) {
@@ -3605,6 +3644,7 @@ export async function compileFlowProgram({
       ? linkFlowArtifactWithWasiThreads
       : linkFlowArtifactWithEmception;
   const flowLibraries = await collectFlowLibraryObjects(linkedDependencies);
+  const effectiveStackSize = resolveFlowStackSize({ stackSize, linkedDependencies });
   let wasmBytes;
   let report;
   try {
@@ -3620,6 +3660,7 @@ export async function compileFlowProgram({
       ],
       engineLinked: Boolean(check.engineLinkage),
       sequential: check.threadModel === FLOW_THREAD_MODEL.WASI_SEQUENTIAL,
+      stackSize: effectiveStackSize,
     });
     wasmBytes = appendWasmCustomSection(
       wasmBytes,
@@ -3703,6 +3744,9 @@ export async function compileFlowProgram({
         ? `space-data-module flow compile (isomorphic, ${check.threadModel})`
         : "space-data-module flow compile (isomorphic, emception)",
     threadModel: check.threadModel,
+    ...(effectiveStackSize !== null && effectiveStackSize > DEFAULT_WASM_STACK_SIZE_BYTES
+      ? { stackSize: effectiveStackSize }
+      : {}),
     nodes: (flow.nodes ?? []).length,
     edges: (flow.edges ?? []).length,
     triggers: (flow.triggers ?? []).length,

@@ -178,6 +178,9 @@ function parseArgs(argv) {
       case "--allow-single-lane":
         options.allowSingleLane = true;
         break;
+      case "--stack-size":
+        options.stackSize = Number(requireValue(argv, ++index, value));
+        break;
       case "--allow-test-signer":
         options.allowTestSigner = true;
         break;
@@ -274,7 +277,7 @@ function printUsage() {
   space-data-module conformance estimation --evidence ./conformance/estimation-evidence.json --json
   space-data-module conformance estimation --self-test                                          (proves EKF/UKF alias, runtime divergence, and placeholder OCM are caught)
   space-data-module flow check ./flows/my.flow.json --deps ./modules-root
-  space-data-module flow compile ./flows/my.flow.json --deps ./modules-root [--out ./flows/my/dist] [--allow-test-signer]
+  space-data-module flow compile ./flows/my.flow.json --deps ./modules-root [--out ./flows/my/dist] [--stack-size <bytes>] [--allow-test-signer]
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --json
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --recipient-public-key <1216-byte X25519+ML-KEM-768 hex> --out ./dist/module.wasm.enc
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --single-file-bundle --out ./dist/module.bundle.wasm
@@ -385,6 +388,7 @@ async function runFlow(argv) {
     outDir,
     flowSourcePath: flowPath,
     allowTestSigner: options.allowTestSigner === true,
+    ...(options.stackSize !== undefined ? { stackSize: options.stackSize } : {}),
   });
   if (options.json) {
     console.log(

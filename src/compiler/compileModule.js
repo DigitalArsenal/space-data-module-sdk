@@ -240,7 +240,7 @@ function resolveSequentialMemory(options) {
   return { initial, maximum };
 }
 
-function resolveStackSize(stackSize) {
+export function resolveStackSize(stackSize) {
   if (stackSize === undefined || stackSize === null) {
     return null;
   }
@@ -704,6 +704,7 @@ function createGuestLinkBundleEntries(guestLink) {
           ? { capabilities: [...guestLink.capabilities] }
           : {}),
         ...(guestLink.simd128 === true ? { simd128: true } : {}),
+        ...(guestLink.stackSize != null ? { stackSize: guestLink.stackSize } : {}),
       },
       description: "Guest-link metadata for monolithic flow linking.",
     },
@@ -1333,6 +1334,7 @@ async function compileWithToolchain(kind, options = {}) {
       methodSymbols: guestLink.methodSymbols,
       threadModel: compileOptions.threadModel ?? ModuleThreadModel.SINGLE_THREAD,
       capabilities: compileOptions.guestLinkCapabilities,
+      ...(compileOptions.stackSize != null ? { stackSize: compileOptions.stackSize } : {}),
       objectBytes: guestLink.objectBytes,
       ...(linked.libraries.length > 0
         ? {
@@ -1412,12 +1414,14 @@ export async function compileModuleFromSource(options = {}) {
     threadModel: options.threadModel,
   });
   const simd128 = resolveSimd128(options.simd128, threadModel);
+  const stackSize = resolveStackSize(options.stackSize);
   const compileOptions = {
     ...options,
     prebuiltLibraries,
     noEntry: includeCommandMain !== true,
     threadModel,
     simd128,
+    stackSize,
     guestLinkCapabilities: resolveGuestLinkCapabilities(
       manifest,
       options.guestLinkCapabilities,
