@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.1
+
+### Space Data Standards 1.364.0 (`$GNC` binding languages, `$RFB` RX power, `$EPM` 1.0.15) (stack #3285, #3150, #3233)
+
+- Pin `spacedatastandards.org` to `1.364.0` in the SDK and scaffolded module templates (`templates/pins.json`).
+- Verify all five `$GNC` `gncBindingLanguage` values (`PYTHON_3`, `JAVASCRIPT`, `TYPESCRIPT`, `C`, `CPP`) round-trip byte-for-byte through the language bridge (`scripts/e2e/language-bridge.mjs`).
+
 ## 0.23.0
 
 ### Language bridge: user code in any language calls a module through the invoke ABI (stack #3280, #3283)
