@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.5 — 2026-12-21
+
+- Pin `spacedatastandards.org` to `1.369.0` (`$CQR` `CQRScreeningControls.OMIT_EVENT_DETAILS` #3502/#1392 in `1.368.0`; `$OCM` 2.1.14 derived SAR inspection geometry #3512/#1715/#855 and `$MNV` 0.0.5 Gates 4-term burn execution errors #1339 in `1.369.0`) in the SDK and scaffolded module templates (`templates/pins.json`).
+- Exercise published `$XMT` causal records end to end (`scripts/e2e/xmt-causal-records.mjs`, #2042, #65).
+
 ## 0.23.4 — 2026-12-21
 
 - Pin `spacedatastandards.org` to `1.367.0` (`$DTT` polar grid tiles #1549, `$LDM` launch status #91, `$SCN` `SHOW_ARTIFICIAL_SATELLITES` #2063, `$PLG` `pluginCategory.DataProxy` #2386, `$OEM`/`$CQR` `COVARIANCE_PROVENANCE` #106) and regenerate `PLG` bindings.
