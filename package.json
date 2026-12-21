@@ -127,6 +127,7 @@
     "e2e:language-bridge": "node scripts/e2e/language-bridge.mjs",
     "e2e:http-request-batch": "node scripts/e2e/http-request-batch.mjs",
     "e2e:flow-ingress-queued": "node scripts/e2e/flow-ingress-queued.mjs",
+    "e2e:xmt-causal-records": "node scripts/e2e/xmt-causal-records.mjs",
     "playground:build": "node ./playground/build.mjs",
     "playground:serve": "node ./playground/build.mjs && node ./playground/server.mjs",
     "playground:gate": "node ./playground/build.mjs && node ./playground/test/browser-gate.mjs",
