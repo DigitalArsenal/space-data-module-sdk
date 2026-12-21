@@ -4,6 +4,16 @@
 //
 //   node scripts/e2e/language-bridge.mjs
 import assert from "node:assert/strict";
+import * as flatbuffers from "flatbuffers";
+import {
+  GNC,
+  GNCT,
+  GNCBindingContextT,
+  GNCBindingT,
+  gncBindingLanguage,
+  gncBindingRole,
+  gncEnvelopeKind,
+} from "spacedatastandards.org/lib/js/GNC/main.js";
 
 import {
   cleanupCompilation,
@@ -109,6 +119,51 @@ try {
   );
   const missing = bridge.callSync("echo", {});
   assert.equal(missing.errorCode, "missing-required-input");
+
+  // Verify SDS 1.364.0 $GNC binding languages (PYTHON_3, JAVASCRIPT, TYPESCRIPT, C, CPP)
+  // round-trip byte-for-byte across both async and sync bridge calls.
+  const expectedLangs = [
+    ["PYTHON_3", 1, gncBindingRole.ON_START, "hooks.py", "on_start"],
+    ["JAVASCRIPT", 2, gncBindingRole.ON_STEP, "hooks.js", "onStep"],
+    ["TYPESCRIPT", 3, gncBindingRole.ON_COMPLETE, "hooks.ts", "onComplete"],
+    ["C", 4, gncBindingRole.EXTERNAL_FORCE, "drag.c", "compute_force"],
+    ["CPP", 5, gncBindingRole.EXTERNAL_FORCE_AND_TORQUE, "srp.cpp", "compute_wrench"],
+  ];
+  for (const [name, ordinal] of expectedLangs) {
+    assert.equal(gncBindingLanguage[name], ordinal, `gncBindingLanguage.${name} === ${ordinal}`);
+  }
+  const gncRecord = Object.assign(new GNCT(), {
+    INVOCATION_ID: "bridge-gnc-multilang",
+    OBJECT_ID: "sat-1",
+    ENVELOPE_KIND: gncEnvelopeKind.CONFIG,
+    BINDING_CONTEXT: Object.assign(new GNCBindingContextT(), {
+      STEP_S: 60,
+      DURATION_S: 86400,
+      BINDINGS: expectedLangs.map(([name, ordinal, role, src, fn]) =>
+        Object.assign(new GNCBindingT(), {
+          BINDING_ID: `b-${name.toLowerCase()}`,
+          ROLE: role,
+          ENABLED: true,
+          LANGUAGE: ordinal,
+          SOURCE_PATH: src,
+          FUNCTION_NAME: fn,
+          SAMPLE_EVERY_STEPS: 0,
+        }),
+      ),
+    }),
+  });
+  const builder = new flatbuffers.Builder(1024);
+  GNC.finishGNCBuffer(builder, gncRecord.pack(builder));
+  const gncBytes = builder.asUint8Array();
+  const gncSync = bridge.callSync("echo", { request: gncBytes });
+  const gncAsync = await bridge.call("echo", { request: gncBytes });
+  assert.equal(gncSync.statusCode, 0);
+  assert.deepEqual(gncSync, gncAsync);
+  const decodedGnc = GNC.getRootAsGNC(new flatbuffers.ByteBuffer(gncSync.outputs.response[0])).unpack();
+  assert.deepEqual(
+    decodedGnc.BINDING_CONTEXT.BINDINGS.map((b) => gncBindingLanguage[b.LANGUAGE]),
+    ["PYTHON_3", "JAVASCRIPT", "TYPESCRIPT", "C", "CPP"],
+  );
 
   console.log("language-bridge e2e: ok");
 } finally {
