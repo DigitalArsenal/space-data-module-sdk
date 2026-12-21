@@ -115,6 +115,13 @@ try {
   console.log(run("build", npm, ["run", "--silent", "build"], { cwd: moduleDir, env }).trim().split("\n").at(-1));
   stage = "[3] guest-link";
   const buildScript = await fs.readFile(path.join(moduleDir, "build.mjs"), "utf8");
+  // The modules repository's thread-model ledger (scripts/check-artifact-reproducibility.mjs) counts only a
+  // literal declaration in the module's own build.mjs.
+  assert.equal(
+    /\bconst THREAD_MODEL = "([^"]+)";/.exec(buildScript)?.[1],
+    manifest.threadModel,
+    "build.mjs declares the thread model as a literal",
+  );
   assert.doesNotMatch(buildScript, /JSON\.stringify\(/);
   const linkObject = await fs.readFile(path.join(moduleDir, "dist/guest-link/module-link.o"));
   const link = JSON.parse(await fs.readFile(path.join(moduleDir, "dist/guest-link/metadata.json"), "utf8"));
@@ -126,7 +133,7 @@ try {
   const scanned = [...tree.files.keys()].filter((p) => p.startsWith(`${moduleRel}/`) && jsonBoundary.rootById("modules").include(p));
   assert.ok(scanned.includes(`${moduleRel}/build.mjs`) && scanned.includes(`${moduleRel}/dist/isomorphic/module.wasm`));
   console.log(`PASS [3] dist/guest-link/module-link.o (${linkObject.length} B) + metadata.json (${link.threadModel}); ` +
-    `build.mjs has no JSON.stringify; json-boundary: 0 hits in ${scanned.length} scanned scaffold files`);
+    `build.mjs declares THREAD_MODEL "${manifest.threadModel}" and has no JSON.stringify; json-boundary: 0 hits in ${scanned.length} scanned scaffold files`);
 
   // [4] SDS headers: every family once, in dependency order
   stage = "[4] SDS headers";
