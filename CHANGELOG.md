@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.3
+
+### Space Data Standards 1.366.0 (`$OCM` 2.1.13 integrator & drag options) & data-source literal `THREAD_MODEL` (stack #3446, #2419)
+
+- Pin `spacedatastandards.org` to `1.366.0` in the SDK and scaffolded module templates (`templates/pins.json`).
+- Data-source template `templates/data-source-module/build.mjs` declares `const THREAD_MODEL = "wasi-sequential"` as a literal, validates it against `plugin-manifest.json`, and passes it to `compileModuleFromSource` (`#61`, stack `#2419`).
+
 ## 0.23.2
 
 ### Space Data Standards 1.365.0 (`$SCN` entity axes reference frame, `$WXF` weather layer descriptors) & `hd-wallet-wasm` 2.6.1 (stack #2941, #3221)
