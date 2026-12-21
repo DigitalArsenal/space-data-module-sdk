@@ -16,8 +16,9 @@
  *
  * The SDS header is generated from THIS module's spacedatastandards.org pin (each family once, in dependency
  * order, C++17 scoped enums), so the ports name schemas present at that pin. The compiler is the SDK's clang
- * wasm32-wasip1-threads lane (never emcc -pthread); threadModel is passed from the manifest explicitly. This
- * script writes no JSON itself: the SDK's writers do.
+ * wasm32-wasip1-threads lane (never emcc -pthread); the thread model is declared here as a literal
+ * (THREAD_MODEL), must equal the manifest's, and is passed to the compiler: the modules repository's
+ * thread-model ledger counts only a literal declaration. This script writes no JSON itself: the SDK's writers do.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -33,6 +34,9 @@ import {
   writeGuestLinkFiles,
 } from "space-data-module-sdk/compiler";
 
+// The guest's thread model, declared (never inferred): it picks the toolchain lane and so the bytes.
+const THREAD_MODEL = "wasi-sequential";
+
 // The SDS families the source reads or writes, by code (their includes come with them).
 const SDS_FAMILIES = ["SPW"];
 
@@ -46,6 +50,9 @@ if (unsigned && keypairPath) throw new Error("Both --unsigned and SDM_MODULE_SIG
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL(".", import.meta.url));
 const manifest = JSON.parse(await fs.readFile(path.join(root, "plugin-manifest.json"), "utf8"));
+if (manifest.threadModel !== THREAD_MODEL) {
+  throw new Error(`plugin-manifest.json threadModel ${manifest.threadModel}; build.mjs declares ${THREAD_MODEL}.`);
+}
 const source = await fs.readFile(path.join(root, "src", "__MODULE_NAME_SNAKE__.cpp"), "utf8");
 const standardsRoot = path.dirname(require.resolve("spacedatastandards.org/package.json"));
 const sdsVersion = JSON.parse(await fs.readFile(path.join(standardsRoot, "package.json"), "utf8")).version;
@@ -75,7 +82,7 @@ const compilation = await compileModuleFromSource({
   language: "c++",
   outputPath,
   standardsRoot,
-  threadModel: manifest.threadModel,
+  threadModel: THREAD_MODEL,
 });
 if (!compilation.report?.ok) {
   const issues = (compilation.report?.issues ?? []).map((issue) => `  ${issue.severity} ${issue.code}: ${issue.message}`);
