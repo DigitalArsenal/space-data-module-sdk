@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.2
+
+### Space Data Standards 1.365.0 (`$SCN` entity axes reference frame, `$WXF` weather layer descriptors) & `hd-wallet-wasm` 2.6.1 (stack #2941, #3221)
+
+- Pin `spacedatastandards.org` to `1.365.0` in the SDK and scaffolded module templates (`templates/pins.json`).
+- Pin `hd-wallet-wasm` to `2.6.1`.
+
 ## 0.23.1
 
 ### Space Data Standards 1.364.0 (`$GNC` binding languages, `$RFB` RX power, `$EPM` 1.0.15) (stack #3285, #3150, #3233)
