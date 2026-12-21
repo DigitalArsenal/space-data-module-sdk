@@ -92,7 +92,13 @@ export function listScaffoldFamilies() {
       TEMPLATE_MANIFEST_FILE,
     );
     if (fs.existsSync(manifestPath)) {
-      families.push(entry.name.slice(0, -TEMPLATE_DIR_SUFFIX.length));
+      const familyName = entry.name.slice(0, -TEMPLATE_DIR_SUFFIX.length);
+      try {
+        normalizePluginFamily(familyName.replace(/-/g, "_"));
+      } catch {
+        continue;
+      }
+      families.push(familyName);
     }
   }
   return families.sort();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.4 — 2026-12-21
+
+- Pin `spacedatastandards.org` to `1.367.0` (`$DTT` polar grid tiles #1549, `$LDM` launch status #91, `$SCN` `SHOW_ARTIFICIAL_SATELLITES` #2063, `$PLG` `pluginCategory.DataProxy` #2386, `$OEM`/`$CQR` `COVARIANCE_PROVENANCE` #106) and regenerate `PLG` bindings.
+- Map `PluginFamily.DATA_PROXY` to canonical `pluginCategory.DataProxy` in `normalize.js` and `plgCodec.js` (#2386).
+- Fix `listScaffoldFamilies()` so non-family reference templates such as `estimation-module` are not advertised as `init --family` targets (#2321).
+- Propagate linked guest `stackSize` and flow-level `stackSize` override in `flowCompiler.js` (#3458, #63).
+
 ## 0.23.3
 
 ### Space Data Standards 1.366.0 (`$OCM` 2.1.13 integrator & drag options) & data-source literal `THREAD_MODEL` (stack #3446, #2419)
