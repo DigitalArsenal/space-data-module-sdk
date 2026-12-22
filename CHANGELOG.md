@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0 — 2026-12-22
+
+- Unify storage adapter resolution and typed storage dispatch across browser and Node SDK hosts (`#2097`, `#67`, verified by `scripts/e2e/storage-adapter-substitutability.mjs`).
+- Pin `spacedatastandards.org` to `1.372.0` (additive SDS fields for `$DPM` published row windows & full batch count `#2111`, typed FlatSQL selection `#2151`, mission-indexed `$PPE` trajectory sources `#2090`, `$VAM` deployable assembly activation milestones `#2173`, and Walker centers / geometric relay design evidence `#2195`) in the SDK and scaffolded module templates (`templates/pins.json`).
+
 ## 0.23.5 — 2026-12-21
 
 - Pin `spacedatastandards.org` to `1.369.0` (`$CQR` `CQRScreeningControls.OMIT_EVENT_DETAILS` #3502/#1392 in `1.368.0`; `$OCM` 2.1.14 derived SAR inspection geometry #3512/#1715/#855 and `$MNV` 0.0.5 Gates 4-term burn execution errors #1339 in `1.369.0`) in the SDK and scaffolded module templates (`templates/pins.json`).
