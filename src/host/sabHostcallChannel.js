@@ -10,21 +10,21 @@
  *   ─────────────────────                     ─────────────────────────
  *   dispatch(op, params):
  *     state ← PENDING
- *     postRequest({operation, params}) ────▶  onmessage:
- *     Atomics.wait(state == PENDING)            value = await dispatch(op, params)
- *                                               write value envelope into SAB
+ *     postRequest(request) ─────────────────▶  onmessage:
+ *     Atomics.wait(state == PENDING)            await the requested operation
+ *                                               write response bytes into SAB
  *                                               state ← DONE; Atomics.notify
- *     read + decode value envelope  ◀────────┘
+ *     read response bytes           ◀────────┘
  *     return value (or throw on error status)
  *
  * The worker-side dispatch is synchronous, so it plugs directly into
- * `createHostcallBridge({ dispatch })` (src/host/abi.js) — the existing
- * envelope/error machinery is reused unchanged. `Atomics.wait` is illegal on
+ * `createHostcallBridge({ dispatch })` (src/host/abi.js). `Atomics.wait` is illegal on
  * the main thread, so the guest MUST run in a Worker (see
  * src/host/workerModuleHarness.js).
  *
- * Payloads cross the channel as hostcall value envelopes (hostcallWire.js),
- * so binary leaves (Uint8Array) survive without base64/JSON round-trips.
+ * Typed requests cross unchanged as SDS $PIV bytes, including typed errors.
+ * Other operations use the hostcall value envelope (hostcallWire.js), so
+ * binary leaves (Uint8Array) survive without base64/JSON round-trips.
  *
  * An answer larger than the buffer crosses in chunks: each DONE carries the
  * answer's total length beside the chunk's, and the worker asks for the next
@@ -37,6 +37,7 @@ import {
   decodeHostcallValueEnvelope,
   encodeHostcallValueEnvelope,
 } from "./hostcallWire.js";
+import { answerTypedHostCall } from "./typedDispatch.js";
 
 // Int32 header slots at the front of the SharedArrayBuffer.
 const SLOT_STATE = 0;
@@ -100,9 +101,8 @@ export function createSabHostcallBuffer(options = {}) {
  * Worker-side half: a synchronous dispatch(operation, params) that blocks on
  * Atomics.wait until the controlling thread services the request.
  *
- * options.postRequest({ operation, params }) must deliver the request to the
- * controlling thread (postMessage). params/results are structured values with
- * Uint8Array leaves.
+ * postRequest must forward the complete request to the controlling thread.
+ * With typed: true, params and the response are complete $PIV records.
  */
 export function createSabHostcallClientDispatch(options = {}) {
   assertSharedArrayBuffer(options.buffer);
@@ -144,8 +144,9 @@ export function createSabHostcallClientDispatch(options = {}) {
     return { chunk, total, status };
   }
 
-  return function sabHostcallDispatch(operation, params = null) {
-    const first = roundTrip(operation, { operation, params });
+  function exchange(request) {
+    const { operation } = request;
+    const first = roundTrip(operation, request);
     const status = first.status;
     let bytes = first.chunk;
     if (first.total > first.chunk.length) {
@@ -160,6 +161,12 @@ export function createSabHostcallClientDispatch(options = {}) {
         received += chunk.length;
       }
     }
+    if (request.typed) {
+      if (status !== SAB_HOSTCALL_STATUS_OK) {
+        throw Object.assign(new Error(`Hostcall "${operation}" response exceeds channel capacity ${capacity}.`), { hostcallCode: "too-large" });
+      }
+      return bytes;
+    }
     const value = decodeHostcallValueEnvelope(bytes);
     if (status !== SAB_HOSTCALL_STATUS_OK) {
       const error = new Error(
@@ -173,7 +180,11 @@ export function createSabHostcallClientDispatch(options = {}) {
       throw error;
     }
     return value;
-  };
+  }
+
+  const dispatch = (operation, params = null) => exchange({ operation, params });
+  dispatch.typedHostCall = (operation, params) => exchange({ operation, params, typed: true });
+  return dispatch;
 }
 
 /**
@@ -215,6 +226,11 @@ export function createSabHostcallServer(options = {}) {
       return;
     }
     const operation = request.operation;
+    if (request.typed) {
+      const response = await answerTypedHostCall(request.params, dispatch, { allowAsync: true });
+      complete(SAB_HOSTCALL_STATUS_OK, response);
+      return;
+    }
     let status = SAB_HOSTCALL_STATUS_OK;
     let value;
     try {

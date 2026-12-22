@@ -1,11 +1,11 @@
 // The Go node's capability operations that the SDK JS hosts (NodeHost, BrowserHost) serve through an embedder's
 // capability adapters: secrets, storage, p2p and node status. Each adapter method takes and returns the same
-// handler-shaped object the Go node's capability handler does (sdn-server internal/modulert/caps), except that bytes
-// are Uint8Array, never base64. typedDispatch.js maps them to and from the typed hostcall's records and frames.
+// operation fields as the guest. The JS storage services take Uint8Array payloads, typed provenance and ordered
+// SQL cells. typedDispatch.js maps them to and from the typed hostcall's records and frames.
 //
 //   capabilityAdapters: {
 //     secrets: { get, status, put, clear },                              // {id, username?, secret?}
-//     storage: { write, query, delete, expire, ingest_with_source,       // storage.<method>
+//     storage: { write, query, delete, expire, ingest_with_source, index_page,       // storage.<method>
 //                flatsql_query_stream, flatsql_epoch_stream, query_sandboxed, query_surface, flatsql_cache_key },
 //     p2p:     { peers_snapshot, standards_snapshot, pnm_history, latest_dataset },
 //     node:    { peerId, publicKey, status, activity },                  // peerId / publicKey may be strings
@@ -27,6 +27,7 @@ export const ADAPTER_OPERATIONS = Object.freeze({
   "storage.delete": { capability: "storage_write", adapter: "storage", method: "delete" },
   "storage.expire": { capability: "storage_write", adapter: "storage", method: "expire" },
   "storage.ingest_with_source": { capability: "storage_ingest", adapter: "storage", method: "ingest_with_source" },
+  "storage.index_page": { capability: "storage_query", adapter: "storage", method: "index_page" },
   "storage.flatsql_query_stream": { capability: "storage_query", adapter: "storage", method: "flatsql_query_stream" },
   "storage.flatsql_epoch_stream": { capability: "storage_query", adapter: "storage", method: "flatsql_epoch_stream" },
   "storage.query_sandboxed": { capability: "storage_query", adapter: "storage", method: "query_sandboxed" },
@@ -55,15 +56,41 @@ export const ADAPTER_CAPABILITIES = Object.freeze(
   [...new Set(Object.values(ADAPTER_OPERATIONS).map((o) => o.capability).filter(Boolean))],
 );
 
+/** The shared storage contract. A standalone runtime can change its registry between calls. */
+export const STORAGE_ROUTES = Object.freeze(Object.fromEntries(
+  Object.entries(ADAPTER_OPERATIONS).filter(([, route]) => route.adapter === "storage"),
+));
+export const STORAGE_GRANTS = Object.freeze([...new Set(Object.values(STORAGE_ROUTES).map(route => route.capability))]);
+
+/** Keep host.storage on the same dispatch and grant path as a guest. */
+export function bindStorageOperations(invoke) {
+  return Object.freeze(Object.fromEntries(
+    Object.entries(STORAGE_ROUTES).map(([operation, { method }]) => [
+      method, (params) => invoke(operation, params),
+    ]),
+  ));
+}
+
+export function storageService(route, get) {
+  return get(route.adapter) ?? get(route.capability);
+}
+
 /** The adapters a host's options name: options.<name> or options.capabilityAdapters.<name> (and its aliases). */
 export function resolveServiceAdapters(options = {}) {
   const adapters = options.capabilityAdapters && typeof options.capabilityAdapters === "object" ? options.capabilityAdapters : {};
-  return {
-    secrets: options.secrets ?? adapters.secrets ?? null,
-    storage: options.storage ?? adapters.storage ?? adapters.storage_write ?? adapters.storage_query ?? adapters.storage_ingest ?? null,
-    p2p: options.p2p ?? adapters.p2p ?? adapters.p2p_read ?? null,
-    node: options.node ?? adapters.node ?? adapters.node_status_read ?? adapters.node_activity_read ?? null,
+  // Resolve once per operation. A single storage service can handle all
+  // calls, or the host can bind a writer, a reader and an ingester separately.
+  // Choosing the first configured storage capability for all three routes
+  // a query to the writer when both services are present.
+  const services = {
+    secrets: options.secrets ?? adapters.secrets,
+    p2p: options.p2p ?? adapters.p2p ?? adapters.p2p_read,
+    node: options.node ?? adapters.node ?? adapters.node_status_read ?? adapters.node_activity_read,
   };
+  const get = (id) => id === "storage" ? options.storage ?? adapters.storage : adapters[id];
+  return Object.fromEntries(Object.entries(ADAPTER_OPERATIONS).map(([op, route]) => [
+    op, route.adapter === "storage" ? storageService(route, get) : services[route.adapter],
+  ]));
 }
 
 /** The host's plugin config (options.config): a plain object, {} when not given. */

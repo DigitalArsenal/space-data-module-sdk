@@ -171,11 +171,122 @@ The browser edge shims map host capabilities onto browser-native surfaces:
 - `clock`, `random`, `timers`, `schedule_cron`, `context_*`, `crypto_*`:
   browser-native implementations in the browser host adapter
 
-These are host shims, not raw WasmEdge socket imports. When an embedding host
-needs to override the reference behavior, pass `capabilityAdapters` keyed by
-the canonical capability ids. That same generic async capability boundary is
-shared by `BrowserHost`, `NodeHost`, `createRuntimeHost()`, `loadModule(...)`,
-and `createBrowserModuleHarness(...)`.
+The reference hosts accept `capabilityAdapters` keyed by canonical
+capability IDs. A loader or module harness can use a configured host.
+The standalone `createRuntimeHost({ capabilities })` takes a registry of
+services. In this registry, registering a service grants access to it.
+Register `storage`, or register `storage_query`, `storage_write` and
+`storage_ingest` independently. Guests always call `storage.<method>`.
+Removing a service takes effect on the next call, including on a retained
+worker. Don't register the shared service when restricting access by role.
+
+### Choosing storage on the host
+
+A module declares the storage operations it needs. In `NodeHost` and
+`BrowserHost` the embedding application grants capabilities separately from
+binding an adapter. Always pass an explicit `capabilities` list. An empty
+list denies storage on both hosts. Without the list, `BrowserHost` grants
+all supported capabilities by default. `NodeHost` uses explicit grants or
+manifest capabilities and otherwise grants none. Supply one `storage` service
+directly or as `capabilityAdapters.storage`. To use distinct services, supply
+capability-specific adapters instead. Selection is per operation, in that order.
+
+| Capability | Methods on the bound service |
+| --- | --- |
+| `storage_write` | `write`, `delete`, `expire` |
+| `storage_query` | `query`, `index_page`, `flatsql_query_stream`, `flatsql_epoch_stream`, `query_sandboxed`, `query_surface`, `flatsql_cache_key` |
+| `storage_ingest` | `ingest_with_source` |
+
+```js
+const options = {
+  capabilities: ["storage_query", "storage_write", "storage_ingest"],
+  capabilityAdapters: {
+    storage_query: reader,
+    storage_write: writer,
+    storage_ingest: ingester,
+  },
+};
+const host = createBrowserHost(options); // createNodeHost uses the same options
+```
+
+The host application can call `host.storage` on a NodeHost, BrowserHost or
+RuntimeHost. Each method returns a promise and uses the same routing and
+grants as `host.invoke("storage.<method>", params)`. The method list describes
+the supported protocol. An absent service or grant rejects the call.
+
+```ts
+import { createNodeHost, type StorageAdapter, type StoragePage } from "space-data-module-sdk";
+
+const reader = {
+  async index_page({ request }): Promise<StoragePage> {
+    return readBoundedPage(request);
+  },
+} satisfies StorageAdapter;
+
+const host = createNodeHost({
+  capabilities: ["storage_query"],
+  capabilityAdapters: { storage_query: reader },
+});
+const page = await host.storage.index_page({ request });
+```
+
+The embedder supplies `readBoundedPage` and the bare request bytes. The
+same method works with browser storage or a remote service. Use the SDK
+`StorageOperations` types to inspect each request and reply.
+
+Service methods receive one parameter object and return their typed result.
+For `index_page({ request })`, the request is the original bare SDS `$QRP`
+request as a `Uint8Array`. Return `{ rows, columns, stream }`. The stream
+contains the size-prefixed `$QRP` page header, its padding and all record
+frames. Preserve cursors, bounds and filters. A bound adapter cannot
+override an explicit capability restriction.
+
+For `ingest_with_source`, keep the size-prefixed `records` stream and
+`archive.raw` source bytes intact. Optional `provenance` holds the source
+name, the decoded HostOps `record` and the ordered `attributes` list.
+The fields use their schema names. A missing string is `null`. Both
+`RETRIEVED_MS` and `NORMALIZED_COUNT` are `bigint`. If only attributes
+were supplied, `record` is `null`. Preserve repeated names and their order.
+Reject multiple provenance records for the same call.
+
+For a `query_sandboxed` projection return `StorageSqlRows`. Supply unique
+names in SQL projection order, even for aliases like `"2"` and `"1"`. The
+`cells` vector contains exactly `rows * columns.length` tagged values in
+row-major order. Use signed 64-bit `bigint` for `i64`, finite numbers for
+`f64` and `Uint8Array` for `bytes`. A zero-row result can still supply its
+column names.
+
+```ts
+import type { StorageSqlRows } from "space-data-module-sdk";
+
+const projection = {
+  kind: "rows",
+  rows: 1,
+  columns: ["sequence", "weight"],
+  cells: [{ t: "i64", v: 9007199254740993n }, { t: "f64", v: 1 }],
+} satisfies StorageSqlRows;
+```
+
+The [worker harness](testing-harness.md#8-the-sync-guest-hostcall-abi-is-intentionally-narrow)
+passes typed calls as SDS `$PIV` records. The host encodes the projection
+using the existing `columns` list and FlatSQL tagged `cells` port. These
+handler types apply to the JavaScript SDK hosts. The guest ABI is unchanged.
+
+Runtime support and publication policy differ. The flow compiler excludes
+`storage_write` from portable browser declarations. Use host-owned persistence
+for such flows. Keep the guest independent of the storage provider.
+A service may also implement `invoke(method, params)`. Keep byte fields as
+`Uint8Array`. Use a worker harness when the service is asynchronous. A missing
+service or denied capability fails the request. A write never switches to a
+reader because a service is missing.
+
+Record queries and ingest use schema, row and source identities. For opaque
+files and complete binary streams the host can also bind the SDK filesystem
+to memory (`createMemoryFilesystemEdgeShim`), a directory (`filesystemRoot`
+on a Node host) or an injected implementation (`capabilityAdapters.filesystem`).
+A flow can connect a typed object request to a remote storage module instead.
+Keep credentials, endpoints and bucket selection in the host's connector
+configuration. Changing custody preserves the guest artifact and record bytes.
 
 ## Current Boundary
 
