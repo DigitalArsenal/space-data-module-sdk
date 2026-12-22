@@ -141,7 +141,7 @@
     "flatsql": "3.12.1",
     "hd-wallet-wasm": "2.6.1",
     "sdn-emception": "1.0.0",
-    "spacedatastandards.org": "1.372.0"
+    "spacedatastandards.org": "1.377.0"
   },
   "devDependencies": {
     "express": "^4.21.2",
