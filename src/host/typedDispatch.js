@@ -1,9 +1,9 @@
 // The SDK JS hosts' side of the typed hostcall (an SDS $PIV invocation, module -> host; see HOST_OPERATIONS in
 // src/standards/runtimeContracts.js): a decoded call's aligned records, list ports and raw ports become the arguments
 // the host's operation already takes, and its answer becomes the operation's result record, list and raw ports. The
-// hosts' own methods are unchanged; only the wire is typed.
+// storage operations retain ordered columns, tagged cell values and aligned provenance fields.
 import {
-  HOST_OPERATIONS,
+  HOSTCALL_ERROR_CODES, HOST_OPERATIONS,
   decodeHostCall,
   decodeSqlValues,
   encodeHostCallResult,
@@ -204,13 +204,38 @@ function streamAnswer(v, type = "StreamResult") {
   answer.result = fit(type, record);
   return answer;
 }
-/** A rows-answer cell (a JSON value) as a tagged SQL value: an integer is i64, any other number f64. */
-function sqlCell(v) {
-  if (v === null || v === undefined) return { t: "null" };
-  if (typeof v === "boolean") return { t: "bool", v };
-  if (typeof v === "number") return Number.isInteger(v) ? { t: "i64", v: BigInt(v) } : { t: "f64", v };
-  if (typeof v === "string") return { t: "str", v };
-  throw failed(`storage.query_sandboxed: a cell is a ${Array.isArray(v) ? "list" : typeof v} (nested values are not SQL values)`);
+const rowError = (reason) => failed("storage.query_sandboxed: " + reason);
+const validText = (value) => typeof value === "string" && !/[\ud800-\udfff]/u.test(value);
+
+// Validate before encoding. FlatSQL's encoder also accepts JS primitives and
+// coerces payloads, but a projected cell must keep its declared SQL type.
+function validCell(cell) {
+  const v = cell?.v;
+  switch (cell?.t) {
+    case "null": return v === undefined || v === null;
+    case "bool": return typeof v === "boolean";
+    case "i64": return typeof v === "bigint" && BigInt.asIntN(64, v) === v;
+    case "f64": return Number.isFinite(v);
+    case "str": return validText(v);
+    case "bytes": return v instanceof Uint8Array;
+    default: return false;
+  }
+}
+
+function rowsAnswer({ rows, columns, cells }) {
+  if (!Number.isSafeInteger(rows) || rows < 0) throw rowError("invalid row count");
+  if (!Array.isArray(columns) || (rows && !columns.length)) throw rowError("expected column names");
+  if (!Array.isArray(cells) || cells.length !== rows * columns.length) throw rowError("cell count mismatch");
+  if (new Set(columns).size !== columns.length) throw rowError("duplicate column name");
+  for (const name of columns) {
+    if (!validText(name) || !name.length || textEncoder.encode(name).length > 255) throw rowError("invalid column name");
+  }
+  for (const cell of cells) if (!validCell(cell)) throw rowError("invalid tagged cell");
+  return {
+    result: fit("SandboxQueryResult", { KIND: sandboxWant.Rows, ROWS: rows, COLUMNS: columns.length }),
+    lists: { columns: columns.map((VALUE) => ({ VALUE })) },
+    raw: { cells: encodeSqlValues(cells) },
+  };
 }
 /**
  * plugin.getConfig: the config as one ModuleConfig FlatBuffer (MCFG) on raw "config" - number arrays NumberList, string
@@ -472,7 +497,7 @@ const ADAPTERS = {
   // {schema, provider_id, source_name, before_ms, batch, max_deletes} -> {deleted, missing, capped}
   "storage.expire": { in: ({ params }) => lower(params), out: (v) => ({ result: fromObject("StorageExpireResult", v) }) },
   // flat source tags, reconcile "duplicates" | "none" | "current", records, archive {source, name, raw}, provenance
-  // {source, json} (the "provenance" record as a JSON document, keys lower-cased)
+  // retains the aligned fields, including absent strings, uint64 values and repeated attributes.
   "storage.ingest_with_source": {
     in: ({ params, raw, lists }) => {
       const request = lower(params);
@@ -480,13 +505,10 @@ const ADAPTERS = {
       request.reconcile = enumName(reconcileKind, params?.RECONCILE).toLowerCase();
       if (raw.records) request.records = raw.records;
       if (raw.archive) request.archive = { source: str(params?.ARCHIVE_SOURCE), name: str(params?.ARCHIVE_NAME), raw: raw.archive };
-      const provenance = lists.provenance?.[0], attributes = lists.provenance_attributes;
-      if (provenance || attributes?.length) {
-        const document = {};
-        if (attributes?.length) document.attributes = attributes.map((a) => ({ name: str(a.NAME), value: str(a.VALUE) }));
-        for (const [key, v] of Object.entries(provenance || {})) document[key.toLowerCase()] = typeof v === "bigint" ? Number(v) : v ?? "";
-        const sorted = Object.fromEntries(Object.keys(document).sort().map((k) => [k, document[k]]));
-        request.provenance = { source: str(params?.SOURCE_NAME), json: textEncoder.encode(JSON.stringify(sorted)) };
+      const { provenance = [], provenance_attributes: attributes = [] } = lists;
+      if (provenance.length > 1) throw failed("storage.ingest_with_source: expected at most one provenance record", "invalid-params");
+      if (provenance.length || attributes.length) {
+        request.provenance = { source: str(params?.SOURCE_NAME), record: provenance[0] ?? null, attributes };
       }
       return request;
     },
@@ -496,34 +518,23 @@ const ADAPTERS = {
       return { result };
     },
   },
+  // One bare $QRP request. Preserve the entire size-prefixed page and its record stream.
+  "storage.index_page": { in: ({ raw }) => ({ request: raw.request }), out: (v) => streamAnswer(v) },
   "storage.flatsql_query_stream": { in: sqlRequest, out: (v) => streamAnswer(v) },
   "storage.flatsql_epoch_stream": { in: ({ params }) => withDeliver(lower(params), params), out: (v) => streamAnswer(v) },
-  // want "stream" answers like flatsql_query_stream (KIND Stream); "rows" ({kind: "rows", json}) with list "columns"
-  // and raw "cells" (tagged SQL values, row-major)
+  // Rows carry an ordered list of names and a flat vector of tagged SQL values in row-major order.
   "storage.query_sandboxed": {
     in: (call) => ({ ...sqlRequest(call), want: enumName(sandboxWant, call.params?.WANT).toLowerCase() }),
     out: (v) => {
       if (v?.kind !== "rows") {
+        if (!v || (v.kind !== undefined && v.kind !== "stream") || (!v.ref && !binary(v.stream))) {
+          throw rowError("expected a stream or a typed rows result");
+        }
         const answer = streamAnswer(v, "SandboxQueryResult");
         answer.result.KIND = sandboxWant.Stream;
         return answer;
       }
-      const doc = typeof v.json === "string" ? v.json : binary(v.json) ? text(binary(v.json)) : undefined;
-      if (doc === undefined) throw failed("storage.query_sandboxed: rows answer carries no rows");
-      let rows;
-      try { rows = JSON.parse(doc); } catch (error) { throw failed(`storage.query_sandboxed: ${error.message}`); }
-      if (!Array.isArray(rows)) throw failed("storage.query_sandboxed: rows are not a JSON array");
-      const columns = rows.length && rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
-      const cells = [];
-      for (const row of rows) {
-        if (!row || typeof row !== "object" || Array.isArray(row)) throw failed("storage.query_sandboxed: a row is not an object");
-        for (const cell of Object.values(row)) cells.push(sqlCell(cell));
-      }
-      return {
-        result: fit("SandboxQueryResult", { KIND: sandboxWant.Rows, ROWS: rows.length, COLUMNS: columns.length }),
-        lists: { columns: columns.map((c) => ({ VALUE: c })) },
-        raw: { cells: encodeSqlValues(cells) },
-      };
+      return rowsAnswer(v);
     },
   },
   // {tables: [{name, kind, source, records, columns: [name | {name, placeholder}]}], caps: {timeout_ms, max_rows, max_bytes}}
@@ -714,7 +725,7 @@ export function typedResultOf(call, value) {
 
 /** The HOSTCALL_ERROR_CODES code for a host error. */
 export function hostcallErrorCode(error) {
-  if (error?.hostcallCode) return error.hostcallCode;
+  if (HOSTCALL_ERROR_CODES.includes(error?.hostcallCode)) return error.hostcallCode;
   const name = error?.name ?? error?.constructor?.name ?? "";
   if (name === "HostCapabilityError" || name === "BrowserHostCapabilityError" || error?.code === "host-capability-denied") return "not-authorized";
   if (name === "HostFilesystemScopeError") return "sandbox";
@@ -727,15 +738,18 @@ export function hostcallErrorCode(error) {
   return "failed";
 }
 
+export function typedHostCallFailure(error) {
+  return encodeHostCallResult({ ok: false, error: { code: hostcallErrorCode(error), message: String(error?.message ?? error) } });
+}
+
 /**
  * Answer one typed hostcall payload: decode the $PIV request, run `dispatch(op, params)` (sync, or a Promise when
  * `allowAsync`), and encode the $PIV response. Errors become STATUS FAILED with their code; nothing throws.
  */
 export function answerTypedHostCall(payload, dispatch, { allowAsync = false } = {}) {
   let call;
-  const failure = (error) => encodeHostCallResult({ ok: false, error: { code: hostcallErrorCode(error), message: String(error?.message ?? error) } });
   const success = (value) => {
-    try { return encodeHostCallResult({ ok: true, op: call.op, ...typedResultOf(call, value) }); } catch (error) { return failure(error); }
+    try { return encodeHostCallResult({ ok: true, op: call.op, ...typedResultOf(call, value) }); } catch (error) { return typedHostCallFailure(error); }
   };
   try {
     call = decodeHostCall(payload);
@@ -746,11 +760,11 @@ export function answerTypedHostCall(payload, dispatch, { allowAsync = false } = 
         if (typeof value.catch === "function") value.catch(() => {});
         throw Object.assign(new Error(`Operation "${call.op}" is not available in the synchronous hostcall ABI.`), { hostcallCode: "unsupported" });
       }
-      return value.then(success, failure);
+      return value.then(success, typedHostCallFailure);
     }
     return success(value);
   } catch (error) {
     if (error && !error.hostcallCode && call === undefined) error.hostcallCode = "invalid-params";
-    return failure(error);
+    return typedHostCallFailure(error);
   }
 }

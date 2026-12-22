@@ -48,6 +48,7 @@ import {
 import {
   ADAPTER_CAPABILITIES,
   ADAPTER_OPERATIONS,
+  bindStorageOperations,
   IPFS_ADAPTER_OPERATIONS,
   callServiceAdapter,
   normalizePluginConfig,
@@ -1572,6 +1573,7 @@ export class NodeHost {
     this._protocolHandleAdapter = capabilityAdapters.protocolHandle;
     this._protocolDialAdapter = capabilityAdapters.protocolDial;
     this._serviceAdapters = resolveServiceAdapters(options);
+    this.storage = bindStorageOperations((op, params) => this.invoke(op, params));
     this._config = normalizePluginConfig(options.config);
     if (typeof this.fetch !== "function") {
       throw new TypeError(
@@ -2251,7 +2253,7 @@ export class NodeHost {
       this.assertCapability(served.capability, operation);
     }
     return callServiceAdapter(
-      this._serviceAdapters[served.adapter],
+      this._serviceAdapters[operation],
       served.adapter,
       served.method,
       params ?? {},

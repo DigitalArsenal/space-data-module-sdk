@@ -5,7 +5,7 @@ import {
   encodeHostcallEnvelope,
 } from "./hostcallWire.js";
 import { isTypedHostCall } from "../standards/runtimeContracts.js";
-import { answerTypedHostCall } from "./typedDispatch.js";
+import { answerTypedHostCall, typedHostCallFailure } from "./typedDispatch.js";
 import { ADAPTER_OPERATIONS } from "./adapterOperations.js";
 import { decodeGuestText } from "../utils/guestText.js";
 
@@ -429,7 +429,16 @@ export function createHostcallBridge(options = {}) {
       // An SDS $PIV hostcall (typed contracts 1.0) is answered with a $PIV response; the JSON envelope below goes
       // once every module is typed (graph: sdk-compliance-typed-only-20261013).
       if (isTypedHostCall(payload)) {
-        const response = answerTypedHostCall(payload.slice(), dispatch);
+        // A worker forwards the original request to the thread owning the
+        // adapter. Only that thread converts fields to or from service values.
+        let response;
+        try {
+          response = dispatch.typedHostCall
+            ? dispatch.typedHostCall(operation, payload.slice())
+            : answerTypedHostCall(payload.slice(), dispatch);
+        } catch (error) {
+          response = typedHostCallFailure(error);
+        }
         if (response.length > maxResponseBytes) {
           throw new Error(`Hostcall response exceeds ${maxResponseBytes} byte limit.`);
         }

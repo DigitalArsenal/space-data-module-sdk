@@ -663,7 +663,7 @@ export interface PropagatorRecordContext {
 }
 
 export interface PropagatorAdapter {
-  supportedTheories?: Iterable<DeclaredOrbitTheory | string>;
+  supportedTheories?: Iterable<DeclaredOrbitTheory | string> | null;
   strict?: boolean;
   supportsTheory?: (theory: DeclaredOrbitTheory) => boolean;
   propagateGrid?: (
@@ -928,6 +928,7 @@ export interface RuntimeModuleRegistry {
 }
 
 export interface RuntimeHost {
+  readonly storage: HostStorage;
   rows: FlatSqlRuntimeStore;
   regions: RuntimeRegionStore;
   moduleRegistry: RuntimeModuleRegistry;
@@ -962,11 +963,9 @@ export interface RuntimeHost {
   listSupportedCapabilities(): string[];
   listOperations(): string[];
   hasCapability(capability: string): boolean;
+  getCapability(capability: "storage" | "storage_query" | "storage_write" | "storage_ingest"): StorageAdapter | null;
   getCapability(capability: string): Record<string, (...args: any[]) => unknown> | null;
-  registerCapability(
-    capability: string,
-    adapter: Record<string, (...args: any[]) => unknown>,
-  ): Record<string, (...args: any[]) => unknown>;
+  registerCapability<T extends HostServiceAdapter | StorageAdapter>(capability: string, adapter: T): T;
   unregisterCapability(capability: string): boolean;
   invokeCapability(operation: string, params?: Record<string, any>): Promise<unknown>;
   invoke(operation: string, params?: Record<string, any>): Promise<unknown>;
@@ -997,6 +996,8 @@ export function createFlatSqlRuntimeStore(options?: FlatSqlRuntimeStoreOptions):
 export function createRuntimeRegionStore(): RuntimeRegionStore;
 export function createModuleRegistry(): RuntimeModuleRegistry;
 export function createRuntimeHost(options?: {
+  /** Registration grants access to the registered operations. Storage uses one service or separate read/write/ingest services. */
+  capabilities?: HostCapabilityAdapters | Map<string, HostServiceAdapter | StorageAdapter>;
   rowStore?: FlatSqlRuntimeStoreOptions;
   rows?: FlatSqlRuntimeStore;
   regions?: RuntimeRegionStore;
@@ -2081,6 +2082,137 @@ export interface BrowserEdgeShims {
 /** An embedder's capability adapter: methods (sync or async) or plain values by operation method, or invoke(). */
 export type HostServiceAdapter = Record<string, unknown>;
 
+/** Handler-level storage values. The typed guest bridge carries binary records as Uint8Array. */
+export interface StorageRecord {
+  CID: string;
+  Data: Uint8Array;
+  RowID?: number | bigint;
+  PeerID?: string;
+  Timestamp?: number | bigint | string | Date;
+  MaterializedAt?: number | bigint | string | Date;
+  SourceTags?: { ProviderID?: string; SourceName?: string; BatchID?: string; ProducerPeerID?: string; License?: string };
+}
+/** The aligned HostOps.Provenance fields and the original ordered attribute list. */
+export interface StorageProvenance {
+  source: string;
+  record: {
+    SOURCE_URL: string | null;
+    HTTP_STATUS: number;
+    ETAG: string | null;
+    LAST_MODIFIED: string | null;
+    CONTENT_TYPE: string | null;
+    RETRIEVED_MS: bigint;
+    PARSER: string | null;
+    PARSER_VERSION: string | null;
+    SOURCE_SHA256: string | null;
+    NORMALIZED_SHA256: string | null;
+    NORMALIZED_COUNT: bigint;
+    FROM_CACHE: boolean;
+  } | null;
+  attributes: readonly { NAME: string | null; VALUE: string | null }[];
+}
+export type StorageSqlValue<Integer extends bigint | number | string = bigint> =
+  | { t: "null"; v?: null }
+  | { t: "bool"; v: boolean }
+  | { t: "i64"; v: Integer }
+  | { t: "f64"; v: number }
+  | { t: "str"; v: string }
+  | { t: "bytes"; v: Uint8Array };
+export interface StorageSqlRequest {
+  sql: string;
+  params?: readonly StorageSqlValue<number | string>[];
+  deliver?: "ref";
+}
+/** SQL projection order, with rows * columns.length tagged values in row-major order. */
+export interface StorageSqlRows {
+  kind: "rows";
+  rows: number;
+  columns: readonly string[];
+  cells: readonly StorageSqlValue[];
+}
+export interface StoragePage {
+  rows: number;
+  columns: number;
+  stream: Uint8Array;
+}
+export type StorageStream = StoragePage | {
+  rows: number;
+  columns: number;
+  ref: { token: number | bigint; size: number | bigint; frames?: number; fnv1a64: string };
+};
+
+/** Corresponds to the adapter inputs and replies in host/typedDispatch.js. */
+export interface StorageOperations {
+  write: [{ schema: string; data: Uint8Array }, { cid: string }];
+  query: [
+    { schema: string; day?: string; entity_id?: string; norad_cat_id?: number; limit?: number },
+    readonly StorageRecord[] | { records: readonly StorageRecord[] },
+  ];
+  delete: [{ schema: string; cid: string }, void | boolean];
+  expire: [
+    { schema: string; provider_id?: string; source_name?: string; before_ms?: number; batch?: number; max_deletes?: number },
+    { deleted: number | bigint; missing: number | bigint; capped: boolean },
+  ];
+  ingest_with_source: [
+    {
+      schema: string; records: Uint8Array;
+      provider_id?: string; source_name?: string; batch_id?: string; source_url?: string;
+      content_key_id?: string; source_peer?: string; license?: string; license_url?: string;
+      citation?: string; share_alike?: boolean; reconcile?: "duplicates" | "none" | "current";
+      archive?: { source: string; name: string; raw: Uint8Array };
+      provenance?: StorageProvenance;
+    },
+    {
+      inserted: number | bigint; schema?: string; batch_id?: string; archived?: string;
+      reconciled_duplicates?: number | bigint; reconciled_old_batches?: number | bigint;
+      provenance?: string; provenance_file?: string;
+    },
+  ];
+  /** A bare SDS $QRP request. The returned stream includes its size-prefixed page header. */
+  index_page: [{ request: Uint8Array }, StoragePage];
+  flatsql_query_stream: [StorageSqlRequest, StorageStream];
+  flatsql_epoch_stream: [
+    { schema: string; source?: string; profile?: string; epoch: number; limit?: number; deliver?: "ref" },
+    StorageStream,
+  ];
+  query_sandboxed: [
+    StorageSqlRequest & { want?: "stream" | "rows" | "auto" },
+    (StorageStream & { kind?: "stream" }) | StorageSqlRows,
+  ];
+  query_surface: [
+    Record<string, never>,
+    {
+      tables: readonly {
+        name: string; kind?: string; source?: string; records?: number | bigint;
+        columns: readonly (string | { name: string; placeholder?: boolean })[];
+      }[];
+      caps?: { timeout_ms?: number; max_rows?: number; max_bytes?: number };
+    },
+  ];
+  flatsql_cache_key: [
+    StorageSqlRequest & { schema_name: string; schema_version?: string; format?: string; publish_event_key?: string; projection?: readonly string[] },
+    { key: string },
+  ];
+}
+export type StorageMethod = keyof StorageOperations;
+export type StorageAdapter = {
+  [K in StorageMethod]?: StorageOperations[K][1] |
+    ((params: StorageOperations[K][0]) => StorageOperations[K][1] | Promise<StorageOperations[K][1]>);
+} & { invoke?(method: StorageMethod, params: StorageOperations[StorageMethod][0]): unknown };
+
+/** Methods are always present. Missing services and denied grants reject at call time. */
+export type HostStorage = {
+  readonly [K in StorageMethod]: (...args: K extends "query_surface"
+    ? [params?: StorageOperations[K][0]] : [params: StorageOperations[K][0]]) => Promise<StorageOperations[K][1]>;
+};
+
+export type HostCapabilityAdapters = Record<string, HostServiceAdapter | StorageAdapter> & {
+  storage?: StorageAdapter;
+  storage_query?: StorageAdapter;
+  storage_write?: StorageAdapter;
+  storage_ingest?: StorageAdapter;
+};
+
 export interface BrowserHostOptions {
   capabilities?: string[];
   edgeShims?: BrowserEdgeShims;
@@ -2102,10 +2234,11 @@ export interface BrowserHostOptions {
   protocolDial?: Record<string, (...args: any[]) => unknown> | null;
   /** The Go node's capability handlers (secrets, storage, p2p, node), bytes as Uint8Array. */
   secrets?: HostServiceAdapter | null;
-  storage?: HostServiceAdapter | null;
+  /** One storage service, or use capabilityAdapters.storage, or separate storage_query, storage_write and storage_ingest adapters. */
+  storage?: StorageAdapter | null;
   p2p?: HostServiceAdapter | null;
   node?: HostServiceAdapter | null;
-  capabilityAdapters?: Record<string, HostServiceAdapter>;
+  capabilityAdapters?: HostCapabilityAdapters;
   /** The module's config, served by plugin.getConfig (default {}). */
   config?: Record<string, unknown>;
   /** http.request_batch: requests in flight at once (default 8). */
@@ -2168,10 +2301,11 @@ export interface NodeHostOptions {
   protocolDial?: Record<string, (...args: any[]) => unknown> | null;
   /** The Go node's capability handlers (secrets, storage, p2p, node), bytes as Uint8Array. */
   secrets?: HostServiceAdapter | null;
-  storage?: HostServiceAdapter | null;
+  /** One storage service, or use capabilityAdapters.storage, or separate storage_query, storage_write and storage_ingest adapters. */
+  storage?: StorageAdapter | null;
   p2p?: HostServiceAdapter | null;
   node?: HostServiceAdapter | null;
-  capabilityAdapters?: Record<string, HostServiceAdapter>;
+  capabilityAdapters?: HostCapabilityAdapters;
   /** The module's config, served by plugin.getConfig (default {}). */
   config?: Record<string, unknown>;
   /** http.request_batch: requests in flight at once (default 8). */
@@ -2197,6 +2331,7 @@ export class BrowserFilesystemScopeError extends Error {
 }
 
 export class NodeHost {
+  readonly storage: HostStorage;
   runtimeTarget: string;
   filesystemRoot: string;
   allowedHttpOrigins: Set<string> | null;
@@ -2452,6 +2587,7 @@ export class NodeHost {
 }
 
 export class BrowserHost {
+  readonly storage: HostStorage;
   runtimeTarget: string;
   filesystemRoot: string;
   clock: {
@@ -2789,15 +2925,21 @@ export function createWorkerModuleHarness(options: {
 export function createSabHostcallBuffer(options?: {
   maxResponseBytes?: number;
 }): SharedArrayBuffer;
+export type SabHostcallRequest =
+  | { operation: string; params?: unknown; typed?: false }
+  | { operation: string; params: Uint8Array; typed: true };
 export function createSabHostcallClientDispatch(options: {
   buffer: SharedArrayBuffer;
-  postRequest: (request: { operation: string; params: unknown }) => void;
+  postRequest: (request: SabHostcallRequest & { params: unknown }) => void;
   timeoutMs?: number;
-}): (operation: string, params?: unknown) => unknown;
+}): {
+  (operation: string, params?: unknown): unknown;
+  typedHostCall(operation: string, params: Uint8Array): Uint8Array;
+};
 export function createSabHostcallServer(options: {
   buffer: SharedArrayBuffer;
   dispatch: (operation: string, params: unknown) => Promise<unknown> | unknown;
-}): { handleRequest(request: { operation: string; params?: unknown }): Promise<void> };
+}): { handleRequest(request: SabHostcallRequest): Promise<void> };
 
 // --- FlatSQL partition store host I/O (T9; docs/isomorphic-pthreads.md) ---
 export const DEFAULT_FLATSQL_IO_CHUNK_BYTES: number;
