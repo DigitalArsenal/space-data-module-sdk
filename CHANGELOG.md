@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Move `spacedatastandards.org` to `1.377.0` (stack `#3656`): adds `$OXC` and `$PFT`, and further `$GDI` and `$ROC` fields. Space weather that a `$PCF` or `$PRW` does not give now reads as NaN instead of 150, 15, 3 and 4.
+
 ## 0.24.0 — 2026-12-22
 
 - Unify storage adapter resolution and typed storage dispatch across browser and Node SDK hosts (`#2097`, `#67`, verified by `scripts/e2e/storage-adapter-substitutability.mjs`).
