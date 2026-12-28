@@ -849,6 +849,18 @@ call is done. Full contract, wire shapes, and failure modes:
 ## CLI
 
 ```bash
+# Scaffold a starter module (propagator, data-source, data-proxy, rf-decoder)
+npx space-data-module init --family rf-decoder --name demo-iss-decoder --out ./demo-iss-decoder --json
+npx space-data-module init --help
+
+# Non-interactive RF decoder loop (init -> compile -> check -> sign -> fixture test -> verify)
+cd ./demo-iss-decoder && npm install
+node build.mjs --unsigned
+npx space-data-module check --manifest plugin-manifest.json --wasm dist/isomorphic/module.wasm --json
+npx space-data-module sign --wasm dist/isomorphic/module.wasm --key <keypair.json> --out dist/isomorphic/module.wasm
+npm test
+npx space-data-module verify --wasm dist/isomorphic/module.wasm --key <keypair.json> --require-signature
+
 # Validate a manifest + wasm pair
 npx space-data-module check --manifest ./manifest.json --wasm ./dist/isomorphic/module.wasm
 

@@ -25,5 +25,6 @@ export var PluginFamily;
     PluginFamily[PluginFamily["PUBLISHER"] = 17] = "PUBLISHER";
     PluginFamily[PluginFamily["BASILISK"] = 18] = "BASILISK";
     PluginFamily[PluginFamily["DATA_PROXY"] = 19] = "DATA_PROXY";
+    PluginFamily[PluginFamily["RF_DECODER"] = 20] = "RF_DECODER";
 })(PluginFamily || (PluginFamily = {}));
 //# sourceMappingURL=plugin-family.js.map

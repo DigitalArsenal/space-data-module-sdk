@@ -31,6 +31,7 @@ const FAMILY_TO_PLUGIN_TYPE = Object.freeze({
   datasource: "datasource",
   data_proxy: "datasource",
   comms: "comms",
+  rf_decoder: "comms",
   shader: "shader",
   sdf: "shader",
   infrastructure: "analysis",

@@ -130,6 +130,7 @@ const pluginTypeByName = Object.freeze({
   data_proxy: pluginCategory.DataProxy,
   ew: pluginCategory.EW,
   comms: pluginCategory.Comms,
+  rf_decoder: pluginCategory.Comms,
   physics: pluginCategory.Physics,
   shader: pluginCategory.Shader,
 });

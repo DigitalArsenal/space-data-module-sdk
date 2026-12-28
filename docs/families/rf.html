@@ -131,12 +131,28 @@
 <p>One generic RF port on the consumer side, taking the module as a pluggable parameter. Not implemented.</p>
 <h2 id="guest-c-example"><a class="anchor" href="#guest-c-example" aria-hidden="true">#</a>Guest C++ example</h2>
 <p>None. Publishing a skeleton against an unfixed wire layout would create exactly the drift this family is being designed to avoid.</p>
+<h2 id="rf-protocol-decoder-starter-template-rf-decoder"><a class="anchor" href="#rf-protocol-decoder-starter-template-rf-decoder" aria-hidden="true">#</a>RF &amp; protocol decoder starter template (<code>rf-decoder</code>)</h2>
+<p>For RF and telemetry protocol decoders that turn canonical SigMF IQ capture metadata (<code>$IQC</code>) or demodulated transfer frames (<code>$TMF</code>) into canonical RF observations (<code>$RFO</code>), decoded CCSDS 132.0-B-2 transfer frames (<code>$TMF</code>), and CCSDS XTCE 1.2 protocol metadata (<code>$XTC</code>) with <strong>zero ambient I/O capabilities</strong>, scaffold directly from the <code>rf-decoder</code> template:</p>
+<div class="codeblock"><div class="codeblock-head">sh</div><pre><code># Non-interactive loop for humans and autonomous coding agents
+npx space-data-module init --family rf-decoder --name my-decoder --out ./my-decoder --json
+cd ./my-decoder
+npm install
+
+# Compile to one wasm32-wasip1-threads artifact (dist/isomorphic/module.wasm)
+node build.mjs --unsigned
+npx space-data-module check --manifest plugin-manifest.json --wasm dist/isomorphic/module.wasm --json
+npx space-data-module sign --wasm dist/isomorphic/module.wasm --key &lt;keypair.json&gt; --out dist/isomorphic/module.wasm
+
+# Verify byte-identical FlatBuffer output across headless browser and native WasmEdge
+npm test
+npx space-data-module verify --wasm dist/isomorphic/module.wasm --key &lt;keypair.json&gt; --require-signature</code></pre></div>
+<p>The starter template (<code>templates/rf-decoder-module/</code>) declares <code>pluginFamily: &quot;rf_decoder&quot;</code>, <code>capabilities: []</code>, and <code>threadModel: &quot;wasi-sequential&quot;</code>, uses only canonical SDS FlatBuffer ports (<code>IQC.fbs</code> / <code>$IQC</code>, <code>RFO.fbs</code> / <code>$RFO</code>, <code>TMF.fbs</code> / <code>$TMF</code>, <code>XTC.fbs</code> / <code>$XTC</code>) plus typed <code>ModuleConfig.fbs</code> (<code>MCFG</code>), and ships a CC0-1.0 SigMF + CCSDS 132.0-B-2 fixture E2E harness (<code>tests/e2e_sigmf_fixture.mjs</code>).</p>
 <h2 id="what-to-do-today"><a class="anchor" href="#what-to-do-today" aria-hidden="true">#</a>What to do today</h2>
 <p>If you are a vendor with an RF engine and you want to ship on the Space Data Network now:</p>
 <ol>
-<li>Build a records-in, records-out module. No harness required.</li>
-<li>Follow the <a href="../byo-wasm-quickstart.html">BYO-wasm quickstart</a> for the toolchain pin and the multi-TU build.</li>
-<li>Emit <code>$RFL</code>, <code>$ACI</code> and <code>$CVP</code>-class records. Use the Space Data Standards C++ headers for the record types.</li>
+<li>For RF/telemetry protocol decoders, start from <code>space-data-module init --family rf-decoder --name &lt;module-name&gt;</code>.</li>
+<li>For general records-in, records-out RF engines, follow the <a href="../byo-wasm-quickstart.html">BYO-wasm quickstart</a> for the toolchain pin and the multi-TU build.</li>
+<li>Emit canonical SDS records (<code>$RFO</code>, <code>$TMF</code>, <code>$XTC</code>, <code>$RFL</code>, <code>$ACI</code>, <code>$CVP</code>). Use the Space Data Standards C++ headers for the record types.</li>
 <li>Run <a href="../conformance.html">conformance</a> and the <a href="../tri-runtime-parity-gate.html">parity gate</a>, then <a href="../protect-and-sign.html">protect and sign</a>.</li>
 </ol>
 <p>That path is real today and does not wait on this family's ratification. Come back to the harness only if your module must write scene state.</p>
@@ -168,6 +184,7 @@
 <li><a class="depth-2" href="#parity-envelope">Parity envelope</a></li>
 <li><a class="depth-2" href="#consumer-seam">Consumer seam</a></li>
 <li><a class="depth-2" href="#guest-c-example">Guest C++ example</a></li>
+<li><a class="depth-2" href="#rf-protocol-decoder-starter-template-rf-decoder">RF &amp; protocol decoder starter template (<code>rf-decoder</code>)</a></li>
 <li><a class="depth-2" href="#what-to-do-today">What to do today</a></li></ul></nav>
     </div>
     <section id="stack" data-sdn-stack="module-sdk"></section>

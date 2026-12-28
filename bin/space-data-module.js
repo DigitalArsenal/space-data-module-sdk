@@ -263,6 +263,7 @@ function printUsage() {
   space-data-module init --family data-source --name my-source
   space-data-module init --family data-source --name my-source --out ./data-source/my-source [--plugin-id com.example.data-source.my-source] [--force] [--json]
   space-data-module init --family data-proxy --name my-source              (an external source served by pass-through)
+  space-data-module init --family rf-decoder --name my-decoder             (RF & protocol decoder: $IQC / $TMF -> $RFO / $TMF / $XTC)
   space-data-module init --help                                          (families with a template, defaults, what a scaffold holds)
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./fixtures/parity/basic.json
   space-data-module parity --wasm ./dist/isomorphic/module.wasm --fixture ./f.json --lanes browser,wasmedge,docker-wasmedge [--json]
@@ -302,12 +303,16 @@ Scaffolds a module from templates/<family>-module/ in this SDK.
   --force      scaffold into a non-empty directory
   --json       print the result as JSON
 
-The data-source and data-proxy templates name their package @digitalarsenal/sdn-module-<family>-<name>,
-pin exact versions (this SDK, and the spacedatastandards.org and flatbuffers releases current when this
-SDK was released) and carry their flows: data-source its ingest flow (flows/<name>-ingest.flow.json),
+The data-source, data-proxy and rf-decoder templates name their package
+@digitalarsenal/sdn-module-<family>-<name> and pin exact versions (this SDK, and the
+spacedatastandards.org and flatbuffers releases current when this SDK was released). data-source
+and data-proxy carry their flows: data-source its ingest flow (flows/<name>-ingest.flow.json),
 data-proxy its pass-through flow (flows/<name>-proxy.flow.json, mounted at
 /api/v1/source/<name>/records) and its probe-timer flow (flows/<name>-probe.flow.json). An external
 third-party source is a data-proxy unless its records must be held on the node (docs/data-proxy.md).
+The rf-decoder template declares zero ambient I/O capabilities, accepts canonical $IQC / $TMF
+records with typed ModuleConfig (MCFG), emits $RFO / $TMF / $XTC records, and ships a deterministic
+SigMF + CCSDS 132.0-B-2 browser/WasmEdge fixture harness (tests/e2e_sigmf_fixture.mjs).
 `);
 }
 
@@ -718,7 +723,7 @@ async function runCompile(argv) {
   return result.report.ok ? 0 : 1;
 }
 
-// space-data-module init --family <propagator|data-source|data-proxy|...> --name <module-name>
+// space-data-module init --family <propagator|data-source|data-proxy|rf-decoder|...> --name <module-name>
 //   [--out <dir>] [--plugin-id <id>] [--force] [--json]
 //
 // Scaffolds a new SDN WASM module skeleton from templates/<family>-module/.

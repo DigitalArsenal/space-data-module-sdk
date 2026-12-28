@@ -46,6 +46,7 @@ export const pluginFamilyByName = Object.freeze({
   publisher: PluginFamily.PUBLISHER,
   basilisk: PluginFamily.BASILISK,
   data_proxy: PluginFamily.DATA_PROXY,
+  rf_decoder: PluginFamily.RF_DECODER,
 });
 
 /** Every accepted family string, sorted — the vocabulary a refusal names. */
@@ -62,10 +63,12 @@ export const PluginFamilyNames = Object.freeze(
  * so this mapping is BY NAME and must stay explicit. Never convert one enum to
  * the other numerically.
  *
- * Two entries have no 1:1 SDS member and are recorded honestly rather than
- * hidden (filed in graph/tasks/sds-plugin-category-projection-gaps.md):
- *   - ORBIT_DETERMINATION → Analysis (SDS has no OD category yet)
+ * Three entries have no 1:1 SDS `pluginCategory` member and are recorded
+ * honestly rather than hidden (filed in graph/tasks/sds-plugin-category-projection-gaps.md;
+ * `pluginCategory` is deprecated in favor of `$CCT` `capabilityClass`):
+ *   - ORBIT_DETERMINATION → Analysis (SDS `pluginCategory` has no OD category)
  *   - SDF, BRIDGE         → Analysis / Infrastructure (SDK-local concepts)
+ *   - RF_DECODER          → Comms (`$CCT` `RF_AND_COMMUNICATIONS`)
  */
 export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.SENSOR]: "Sensor",
@@ -88,6 +91,7 @@ export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.PUBLISHER]: "Publisher",
   [PluginFamily.BASILISK]: "Basilisk",
   [PluginFamily.DATA_PROXY]: "DataProxy",
+  [PluginFamily.RF_DECODER]: "Comms",
 });
 
 const PluginFamilyValues = Object.freeze(

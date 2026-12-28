@@ -118,15 +118,46 @@ parameter. Not implemented.
 None. Publishing a skeleton against an unfixed wire layout would create exactly
 the drift this family is being designed to avoid.
 
+## RF & protocol decoder starter template (`rf-decoder`)
+
+For RF and telemetry protocol decoders that turn canonical SigMF IQ capture
+metadata (`$IQC`) or demodulated transfer frames (`$TMF`) into canonical RF
+observations (`$RFO`), decoded CCSDS 132.0-B-2 transfer frames (`$TMF`), and
+CCSDS XTCE 1.2 protocol metadata (`$XTC`) with **zero ambient I/O
+capabilities**, scaffold directly from the `rf-decoder` template:
+
+```sh
+# Non-interactive loop for humans and autonomous coding agents
+npx space-data-module init --family rf-decoder --name my-decoder --out ./my-decoder --json
+cd ./my-decoder
+npm install
+
+# Compile to one wasm32-wasip1-threads artifact (dist/isomorphic/module.wasm)
+node build.mjs --unsigned
+npx space-data-module check --manifest plugin-manifest.json --wasm dist/isomorphic/module.wasm --json
+npx space-data-module sign --wasm dist/isomorphic/module.wasm --key <keypair.json> --out dist/isomorphic/module.wasm
+
+# Verify byte-identical FlatBuffer output across headless browser and native WasmEdge
+npm test
+npx space-data-module verify --wasm dist/isomorphic/module.wasm --key <keypair.json> --require-signature
+```
+
+The starter template (`templates/rf-decoder-module/`) declares
+`pluginFamily: "rf_decoder"`, `capabilities: []`, and `threadModel:
+"wasi-sequential"`, uses only canonical SDS FlatBuffer ports (`IQC.fbs` /
+`$IQC`, `RFO.fbs` / `$RFO`, `TMF.fbs` / `$TMF`, `XTC.fbs` / `$XTC`) plus
+typed `ModuleConfig.fbs` (`MCFG`), and ships a CC0-1.0 SigMF + CCSDS 132.0-B-2
+fixture E2E harness (`tests/e2e_sigmf_fixture.mjs`).
+
 ## What to do today
 
 If you are a vendor with an RF engine and you want to ship on the Space Data
 Network now:
 
-1. Build a records-in, records-out module. No harness required.
-2. Follow the [BYO-wasm quickstart](../byo-wasm-quickstart.html) for the
+1. For RF/telemetry protocol decoders, start from `space-data-module init --family rf-decoder --name <module-name>`.
+2. For general records-in, records-out RF engines, follow the [BYO-wasm quickstart](../byo-wasm-quickstart.html) for the
    toolchain pin and the multi-TU build.
-3. Emit `$RFL`, `$ACI` and `$CVP`-class records. Use the Space Data Standards
+3. Emit canonical SDS records (`$RFO`, `$TMF`, `$XTC`, `$RFL`, `$ACI`, `$CVP`). Use the Space Data Standards
    C++ headers for the record types.
 4. Run [conformance](../conformance.html) and the
    [parity gate](../tri-runtime-parity-gate.html), then

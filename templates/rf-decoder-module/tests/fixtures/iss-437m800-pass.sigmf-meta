@@ -1,0 +1,44 @@
+{
+  "global": {
+    "core:datatype": "cf32_le",
+    "core:sample_rate": 48000,
+    "core:version": "1.0.0",
+    "core:num_channels": 1,
+    "core:description": "Authoritative closed-form ISS (NORAD 25544, 1998-067A) UHF 437.800 MHz amateur downlink pass fixture at -3.300 kHz one-way Doppler shift (first-order range rate +2.2597 km/s via exact SI c = 299792.458 km/s).",
+    "core:author": "Space Data Module SDK (CC0-1.0 reference fixture)",
+    "core:license": "CC0-1.0",
+    "core:hw": "RTL-SDR v4 + UHF Cross-Yagi",
+    "core:recorder": "space-data-module-sdk rf-decoder reference fixture",
+    "core:metadata_only": true,
+    "core:geolocation": {
+      "type": "Point",
+      "coordinates": [-77.0365, 38.8977, 15.0]
+    },
+    "sdn:norad_cat_id": 25544,
+    "sdn:object_id": "1998-067A",
+    "sdn:signal_name": "ISS UHF Amateur Downlink",
+    "sdn:modulation": "FM-AFSK",
+    "sdn:band": "UHF",
+    "sdn:source_name": "gs-iss-demo-01",
+    "sdn:capture_id": "iss-437m800-doppler-ref-001",
+    "sdn:antenna": "UHF Cross-Yagi"
+  },
+  "captures": [
+    {
+      "core:sample_start": 0,
+      "core:frequency": 437800000,
+      "core:datetime": "2026-12-15T12:00:00.000Z"
+    }
+  ],
+  "annotations": [
+    {
+      "core:sample_start": 0,
+      "core:sample_count": 48000,
+      "core:freq_lower_edge": 437790450,
+      "core:freq_upper_edge": 437802950,
+      "core:label": "ISS-437.800MHz-downlink",
+      "core:comment": "Midpoint 437,796,700 Hz (-3.300 kHz from 437,800,000 Hz nominal; 12.5 kHz occupied bandwidth)",
+      "core:generator": "space-data-module-sdk/rf-decoder-fixture"
+    }
+  ]
+}
