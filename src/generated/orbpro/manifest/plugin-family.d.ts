@@ -21,6 +21,7 @@ export declare enum PluginFamily {
     EXPORTER = 16,
     PUBLISHER = 17,
     BASILISK = 18,
-    DATA_PROXY = 19
+    DATA_PROXY = 19,
+    RF_DECODER = 20
 }
 //# sourceMappingURL=plugin-family.d.ts.map

@@ -171,7 +171,48 @@
 <li><code>ipfs</code>, <code>protocol_handle</code>, <code>protocol_dial</code>: async browser-host adapters that can be supplied by the embedding runtime</li>
 <li><code>clock</code>, <code>random</code>, <code>timers</code>, <code>schedule_cron</code>, <code>context_*</code>, <code>crypto_*</code>: browser-native implementations in the browser host adapter</li>
 </ul>
-<p>These are host shims, not raw WasmEdge socket imports. When an embedding host needs to override the reference behavior, pass <code>capabilityAdapters</code> keyed by the canonical capability ids. That same generic async capability boundary is shared by <code>BrowserHost</code>, <code>NodeHost</code>, <code>createRuntimeHost()</code>, <code>loadModule(...)</code>, and <code>createBrowserModuleHarness(...)</code>.</p>
+<p>The reference hosts accept <code>capabilityAdapters</code> keyed by canonical capability IDs. A loader or module harness can use a configured host. The standalone <code>createRuntimeHost({ capabilities })</code> takes a registry of services. In this registry, registering a service grants access to it. Register <code>storage</code>, or register <code>storage_query</code>, <code>storage_write</code> and <code>storage_ingest</code> independently. Guests always call <code>storage.&lt;method&gt;</code>. Removing a service takes effect on the next call, including on a retained worker. Don't register the shared service when restricting access by role.</p>
+<h3 id="choosing-storage-on-the-host"><a class="anchor" href="#choosing-storage-on-the-host" aria-hidden="true">#</a>Choosing storage on the host</h3>
+<p>A module declares the storage operations it needs. In <code>NodeHost</code> and <code>BrowserHost</code> the embedding application grants capabilities separately from binding an adapter. Always pass an explicit <code>capabilities</code> list. An empty list denies storage on both hosts. Without the list, <code>BrowserHost</code> grants all supported capabilities by default. <code>NodeHost</code> uses explicit grants or manifest capabilities and otherwise grants none. Supply one <code>storage</code> service directly or as <code>capabilityAdapters.storage</code>. To use distinct services, supply capability-specific adapters instead. Selection is per operation, in that order.</p>
+<div class="table-wrap"><table><thead><tr><th>Capability</th><th>Methods on the bound service</th></tr></thead><tbody><tr><td><code>storage_write</code></td><td><code>write</code>, <code>delete</code>, <code>expire</code></td></tr><tr><td><code>storage_query</code></td><td><code>query</code>, <code>index_page</code>, <code>flatsql_query_stream</code>, <code>flatsql_epoch_stream</code>, <code>query_sandboxed</code>, <code>query_surface</code>, <code>flatsql_cache_key</code></td></tr><tr><td><code>storage_ingest</code></td><td><code>ingest_with_source</code></td></tr></tbody></table></div>
+<div class="codeblock"><div class="codeblock-head">js</div><pre><code>const options = {
+  capabilities: [&quot;storage_query&quot;, &quot;storage_write&quot;, &quot;storage_ingest&quot;],
+  capabilityAdapters: {
+    storage_query: reader,
+    storage_write: writer,
+    storage_ingest: ingester,
+  },
+};
+const host = createBrowserHost(options); // createNodeHost uses the same options</code></pre></div>
+<p>The host application can call <code>host.storage</code> on a NodeHost, BrowserHost or RuntimeHost. Each method returns a promise and uses the same routing and grants as <code>host.invoke(&quot;storage.&lt;method&gt;&quot;, params)</code>. The method list describes the supported protocol. An absent service or grant rejects the call.</p>
+<div class="codeblock"><div class="codeblock-head">ts</div><pre><code>import { createNodeHost, type StorageAdapter, type StoragePage } from &quot;space-data-module-sdk&quot;;
+
+const reader = {
+  async index_page({ request }): Promise&lt;StoragePage&gt; {
+    return readBoundedPage(request);
+  },
+} satisfies StorageAdapter;
+
+const host = createNodeHost({
+  capabilities: [&quot;storage_query&quot;],
+  capabilityAdapters: { storage_query: reader },
+});
+const page = await host.storage.index_page({ request });</code></pre></div>
+<p>The embedder supplies <code>readBoundedPage</code> and the bare request bytes. The same method works with browser storage or a remote service. Use the SDK <code>StorageOperations</code> types to inspect each request and reply.</p>
+<p>Service methods receive one parameter object and return their typed result. For <code>index_page({ request })</code>, the request is the original bare SDS <code>$QRP</code> request as a <code>Uint8Array</code>. Return <code>{ rows, columns, stream }</code>. The stream contains the size-prefixed <code>$QRP</code> page header, its padding and all record frames. Preserve cursors, bounds and filters. A bound adapter cannot override an explicit capability restriction.</p>
+<p>For <code>ingest_with_source</code>, keep the size-prefixed <code>records</code> stream and <code>archive.raw</code> source bytes intact. Optional <code>provenance</code> holds the source name, the decoded HostOps <code>record</code> and the ordered <code>attributes</code> list. The fields use their schema names. A missing string is <code>null</code>. Both <code>RETRIEVED_MS</code> and <code>NORMALIZED_COUNT</code> are <code>bigint</code>. If only attributes were supplied, <code>record</code> is <code>null</code>. Preserve repeated names and their order. Reject multiple provenance records for the same call.</p>
+<p>For a <code>query_sandboxed</code> projection return <code>StorageSqlRows</code>. Supply unique names in SQL projection order, even for aliases like <code>&quot;2&quot;</code> and <code>&quot;1&quot;</code>. The <code>cells</code> vector contains exactly <code>rows * columns.length</code> tagged values in row-major order. Use signed 64-bit <code>bigint</code> for <code>i64</code>, finite numbers for <code>f64</code> and <code>Uint8Array</code> for <code>bytes</code>. A zero-row result can still supply its column names.</p>
+<div class="codeblock"><div class="codeblock-head">ts</div><pre><code>import type { StorageSqlRows } from &quot;space-data-module-sdk&quot;;
+
+const projection = {
+  kind: &quot;rows&quot;,
+  rows: 1,
+  columns: [&quot;sequence&quot;, &quot;weight&quot;],
+  cells: [{ t: &quot;i64&quot;, v: 9007199254740993n }, { t: &quot;f64&quot;, v: 1 }],
+} satisfies StorageSqlRows;</code></pre></div>
+<p>The <a href="./testing-harness.html#8-the-sync-guest-hostcall-abi-is-intentionally-narrow">worker harness</a> passes typed calls as SDS <code>$PIV</code> records. The host encodes the projection using the existing <code>columns</code> list and FlatSQL tagged <code>cells</code> port. These handler types apply to the JavaScript SDK hosts. The guest ABI is unchanged.</p>
+<p>Runtime support and publication policy differ. The flow compiler excludes <code>storage_write</code> from portable browser declarations. Use host-owned persistence for such flows. Keep the guest independent of the storage provider. A service may also implement <code>invoke(method, params)</code>. Keep byte fields as <code>Uint8Array</code>. Use a worker harness when the service is asynchronous. A missing service or denied capability fails the request. A write never switches to a reader because a service is missing.</p>
+<p>Record queries and ingest use schema, row and source identities. For opaque files and complete binary streams the host can also bind the SDK filesystem to memory (<code>createMemoryFilesystemEdgeShim</code>), a directory (<code>filesystemRoot</code> on a Node host) or an injected implementation (<code>capabilityAdapters.filesystem</code>). A flow can connect a typed object request to a remote storage module instead. Keep credentials, endpoints and bucket selection in the host's connector configuration. Changing custody preserves the guest artifact and record bytes.</p>
 <h2 id="current-boundary"><a class="anchor" href="#current-boundary" aria-hidden="true">#</a>Current Boundary</h2>
 <p>One binary can load in both browser and WasmEdge today when it stays within the shared profile:</p>
 <ul>
@@ -234,6 +275,7 @@
 <li><a class="depth-2" href="#toolchain-options">Toolchain Options</a></li>
 <li><a class="depth-2" href="#loader-entry-points">Loader Entry Points</a></li>
 <li><a class="depth-2" href="#what-the-browser-shims-cover">What The Browser Shims Cover</a></li>
+<li><a class="depth-3" href="#choosing-storage-on-the-host">Choosing storage on the host</a></li>
 <li><a class="depth-2" href="#current-boundary">Current Boundary</a></li>
 <li><a class="depth-2" href="#checked-in-demo">Checked-In Demo</a></li>
 <li><a class="depth-2" href="#streaming-into-the-same-artifact">Streaming Into The Same Artifact</a></li></ul></nav>

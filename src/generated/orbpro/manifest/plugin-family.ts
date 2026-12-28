@@ -26,4 +26,5 @@ export enum PluginFamily {
   PUBLISHER = 17,
   BASILISK = 18,
   DATA_PROXY = 19,
+  RF_DECODER = 20,
 }

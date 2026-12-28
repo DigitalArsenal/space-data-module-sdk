@@ -69,7 +69,14 @@ enum PluginFamily : ubyte {
   /// into upstream HTTP and the reply into SDS records, which are streamed back
   /// and never stored (docs/data-proxy.md). SDS has NO dedicated member yet:
   /// it projects onto `pluginCategory.DataSource` until Themis mints one.
-  DATA_PROXY = 19
+  DATA_PROXY = 19,
+  /// RF & protocol decoder: consumes canonical SigMF IQ capture metadata ($IQC)
+  /// and/or demodulated telemetry transfer frames ($TMF) inside WASM with zero
+  /// ambient I/O capabilities, emitting canonical RF observations ($RFO),
+  /// decoded CCSDS 132.0-B-2 transfer frames ($TMF), and/or XTCE telemetry
+  /// metadata ($XTC). Projects onto SDS `pluginCategory.Comms` (legacy wire
+  /// enum; `$CCT` `capabilityClass.RF_AND_COMMUNICATIONS` is canonical).
+  RF_DECODER = 20
 }
 
 /// Host capability requested by a plugin.

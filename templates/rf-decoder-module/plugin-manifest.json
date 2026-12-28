@@ -1,0 +1,160 @@
+{
+  "pluginId": "__PLUGIN_ID__",
+  "name": "__MODULE_NAME__ RF decoder",
+  "version": "0.1.0",
+  "description": "Sandboxed RF & telemetry protocol decoder scaffolded from space-data-module-sdk's rf-decoder-module template: measure_rf_observation converts canonical SigMF $IQC capture metadata into canonical $RFO carrier/Doppler/range-rate observations; decode_transfer_frame parses CCSDS 132.0-B-2 telemetry transfer frames ($TMF) with CRC-16-CCITT FECF verification and emits decoded $TMF plus a canonical CCSDS XTCE 1.2 fixed-frame descriptor ($XTC). Zero ambient host I/O capabilities.",
+  "pluginFamily": "rf_decoder",
+  "capabilities": [],
+  "externalInterfaces": [],
+  "invokeSurfaces": ["direct", "command"],
+  "runtimeTargets": ["browser", "wasmedge"],
+  "threadModel": "wasi-sequential",
+  "sequentialJustification": {
+    "kind": "pure-transform",
+    "detail": "Pure deterministic RF Doppler / range-rate computation and CCSDS 132.0-B-2 transfer-frame decoding over bounded FlatBuffer inputs in a single pass. No ambient host calls, threads, filesystem, or network access: callers run independent captures or frames concurrently."
+  },
+  "schemasUsed": [
+    { "schemaName": "IQC.fbs", "fileIdentifier": "$IQC", "rootTypeName": "IQC" },
+    { "schemaName": "RFO.fbs", "fileIdentifier": "$RFO", "rootTypeName": "RFO" },
+    { "schemaName": "TMF.fbs", "fileIdentifier": "$TMF", "rootTypeName": "TMF" },
+    { "schemaName": "XTC.fbs", "fileIdentifier": "$XTC", "rootTypeName": "XTC" }
+  ],
+  "methods": [
+    {
+      "methodId": "measure_rf_observation",
+      "displayName": "Measure RF observation from $IQC",
+      "description": "Reads one SigMF-normalized $IQC capture record (frequencies in Hz), explicitly converts to MHz, computes one-way Doppler shift (FREQUENCY_SHIFT = FREQUENCY - NOMINAL_FREQUENCY) and first-order range rate (RANGE_RATE = -c * FREQUENCY_SHIFT / NOMINAL_FREQUENCY with exact SI c = 299792.458 km/s), and emits one canonical $RFO.",
+      "inputPorts": [
+        {
+          "portId": "capture",
+          "description": "Canonical SigMF IQ capture metadata ($IQC) with segment tuning and optional carrier frequency-edge annotation in Hz.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-iqc",
+              "allowedTypes": [
+                { "schemaName": "IQC.fbs", "fileIdentifier": "$IQC", "rootTypeName": "IQC", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig: nominal_frequency_hz (Number, 1 to 3e11), sensor_id (String), snr_db (Number, -100 to 200), require_license (Bool, default false). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                { "schemaName": "ModuleConfig.fbs", "fileIdentifier": "MCFG", "rootTypeName": "ModuleConfig", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "observation",
+          "description": "Canonical RF observation ($RFO) carrying carrier frequency, nominal frequency, one-way Doppler FREQUENCY_SHIFT (MHz), RANGE_RATE (km/s), bandwidth, receiver coordinates, and object identity.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-rfo",
+              "allowedTypes": [
+                { "schemaName": "RFO.fbs", "fileIdentifier": "$RFO", "rootTypeName": "RFO", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    },
+    {
+      "methodId": "decode_transfer_frame",
+      "displayName": "Decode CCSDS 132.0-B-2 transfer frame",
+      "description": "Parses a raw CCSDS 132.0-B-2 Telemetry Transfer Frame carried in input $TMF.DATA (6-byte primary header, data field, optional 4-byte OCF, optional 2-byte CRC-16-CCITT FECF) and emits the structured $TMF plus a canonical CCSDS XTCE 1.2 SpaceSystem descriptor ($XTC).",
+      "inputPorts": [
+        {
+          "portId": "frame",
+          "description": "Input $TMF envelope whose DATA vector holds the raw demodulated CCSDS 132.0-B-2 transfer frame octets.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-tmf",
+              "allowedTypes": [
+                { "schemaName": "TMF.fbs", "fileIdentifier": "$TMF", "rootTypeName": "TMF", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "config",
+          "description": "Optional ModuleConfig: has_fecf (Bool, default true), verify_fecf (Bool, default true), expected_scid (whole Number, 0 to 1023). Unknown, repeated, mistyped or out-of-range keys are refused.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sdn-runtime-module-config",
+              "allowedTypes": [
+                { "schemaName": "ModuleConfig.fbs", "fileIdentifier": "MCFG", "rootTypeName": "ModuleConfig", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 0,
+          "maxStreams": 1,
+          "required": false
+        }
+      ],
+      "outputPorts": [
+        {
+          "portId": "frame",
+          "description": "Decoded CCSDS 132.0-B-2 Telemetry Transfer Frame ($TMF) with unpacked header fields, extracted DATA field, optional 4-byte OCF, and FECF.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-tmf",
+              "allowedTypes": [
+                { "schemaName": "TMF.fbs", "fileIdentifier": "$TMF", "rootTypeName": "TMF", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        },
+        {
+          "portId": "protocol",
+          "description": "Canonical CCSDS XTCE 1.2 SpaceSystem telemetry metadata ($XTC) describing the decoded fixed-frame stream and 1ACFFC1D sync marker.",
+          "acceptedTypeSets": [
+            {
+              "setId": "sds-xtc",
+              "allowedTypes": [
+                { "schemaName": "XTC.fbs", "fileIdentifier": "$XTC", "rootTypeName": "XTC", "wireFormat": "flatbuffer" }
+              ]
+            }
+          ],
+          "minStreams": 1,
+          "maxStreams": 1,
+          "required": true
+        }
+      ],
+      "maxBatch": 1,
+      "drainPolicy": "single-shot"
+    }
+  ],
+  "buildArtifacts": [
+    {
+      "artifactId": "__MODULE_NAME_SNAKE__-isomorphic",
+      "kind": "wasm",
+      "path": "dist/isomorphic/module.wasm",
+      "target": "browser,wasmedge"
+    }
+  ],
+  "abiVersion": 1
+}
