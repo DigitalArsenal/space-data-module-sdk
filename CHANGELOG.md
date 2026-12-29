@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 — 2026-12-29
 
-- Move `spacedatastandards.org` to `1.377.0` (stack `#3656`): adds `$OXC` and `$PFT`, and further `$GDI` and `$ROC` fields. Space weather that a `$PCF` or `$PRW` does not give now reads as NaN instead of 150, 15, 3 and 4.
+- Pin `spacedatastandards.org` to `1.395.0` (stack `#4426` / `#4193`) in the SDK and scaffolded module templates (`templates/pins.json`): adds wide standards `$VAS` (Vehicle Assembly Specification, ordinal `363`) and `$WLD` (World / Surface Outpost State, ordinal `364`), plus additive launch/recovery/orbital extensions on `$ROC`, `$SPC`, `$SIT` (`LAUNCH_PAD_SPEC`), `$VAM` (attach sockets, nozzle exits, RCS ports, chute anchors, leg pivots, stations), `$PVD`, and `$PVS` (`STAGE_SEPARATION_EVENTS`, lightweight `BREAKUP_EVENTS`, `PARACHUTE_STATES`, `BUOYANCY_STATE`, `CATCH_STATE`, `PVSOceanState`, `CLAMPS_LOCKED`, and WASM-computed navball body vectors).
+- Includes prior `spacedatastandards.org` `1.377.0`–`1.394.0` additions (`$OXC`, `$PFT`, `$GDI`, `$ROC` extensions, and `NaN` unknown-value handling on `$PCF`/`$PRW`).
 
 ## 0.24.0 — 2026-12-22
 

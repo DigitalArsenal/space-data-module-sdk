@@ -1,10 +1,10 @@
 {
   "bundleSectionName": "rec.mbl",
-  "baseModuleSha256Hex": "7da7d59212591542ef8b1901d6b8ee333b069dda3ac4759828b7cee8d1696063",
-  "bundleSha256Hex": "be5839c663bc01dcadf044a0f1e1d6eb8eacab0cd673d0c15be0de6fa414f62b",
-  "bundledModuleSha256Hex": "fef0036d0f2c03597049e082be347a356770d6300707561108fa3436841de87a",
-  "canonicalModuleHashHex": "fb3a10ad08805759777f07f06737c25b663500ed0eb3be6287439879bf7ea4ea",
-  "manifestHashHex": "2613ffbf9b3b904b8c50b73ca06597004a25f7e06a8535511f76ef9450000c82",
+  "baseModuleSha256Hex": "c086cbdb616fa8b98c37497beab27a720120952a5a3512b4c03019754fdff0f9",
+  "bundleSha256Hex": "a43f7af23664268eb43a73a88ce022dc7e284d3bad36520476f600060bbb47f8",
+  "bundledModuleSha256Hex": "23e6a144a12f1c90151cb0de9aa85f564c1207411bb829d174085a9635e11db5",
+  "canonicalModuleHashHex": "a682f79a2f9ec0c3ccd73da414f1bb6569843be6c60f7796791e3a8c5679009e",
+  "manifestHashHex": "ebc5c40a12de80086a7934056089d0c6bf070b7ba1ff265a388780a5fa451a3c",
   "manifestPluginId": "com.digitalarsenal.examples.single-file-vector",
   "entryIds": [
     "manifest",
@@ -20,7 +20,7 @@
       "payloadEncoding": "flatbuffer",
       "sectionName": "sds.manifest",
       "payloadLength": 1196,
-      "payloadSha256Hex": "2613ffbf9b3b904b8c50b73ca06597004a25f7e06a8535511f76ef9450000c82",
+      "payloadSha256Hex": "ebc5c40a12de80086a7934056089d0c6bf070b7ba1ff265a388780a5fa451a3c",
       "typeRef": {
         "schemaName": "PLG.fbs",
         "fileIdentifier": "$PLG"
