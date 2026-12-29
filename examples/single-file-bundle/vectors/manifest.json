@@ -3,7 +3,9 @@
   "name": "Single File Vector",
   "version": "0.1.0",
   "pluginFamily": "analysis",
-  "capabilities": ["clock"],
+  "capabilities": [
+    "clock"
+  ],
   "externalInterfaces": [],
   "methods": [
     {
@@ -19,16 +21,16 @@
                 {
                   "schemaName": "ATM.fbs",
                   "fileIdentifier": "$ATM",
-                  "schemaVersion": "1.0.2",
-                  "schemaHash": "0fefdca4bbcb7857e93403dd11f29a678d454ab71b14385715c52f6a72dd77ec",
+                  "schemaVersion": "1.0.3",
+                  "schemaHash": "458a04ec7a9c5acd74214aff1dae125fc11f1a9059a3f59619c01d484b4e90a9",
                   "rootTypeName": "ATM",
                   "wireFormat": "flatbuffer"
                 },
                 {
                   "schemaName": "ATM.fbs",
                   "fileIdentifier": "$ATM",
-                  "schemaVersion": "1.0.2",
-                  "schemaHash": "0fefdca4bbcb7857e93403dd11f29a678d454ab71b14385715c52f6a72dd77ec",
+                  "schemaVersion": "1.0.3",
+                  "schemaHash": "458a04ec7a9c5acd74214aff1dae125fc11f1a9059a3f59619c01d484b4e90a9",
                   "rootTypeName": "ATM",
                   "wireFormat": "aligned-binary",
                   "byteLength": 8,
