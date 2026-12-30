@@ -79,7 +79,10 @@ import {
   getPayloadTypeWireFormat,
   payloadSchemaIdentitiesEqual,
 } from "../manifest/index.js";
-import { appendWasmCustomSection } from "../bundle/wasm.js";
+import {
+  appendWasmCustomSection,
+  stripNonEssentialWasmSections,
+} from "../bundle/wasm.js";
 import { runtimeTargetSatisfies } from "../host/runtimeTargetGate.js";
 import { SDS_MANIFEST_SECTION_NAME } from "../bundle/constants.js";
 import {
@@ -3348,7 +3351,7 @@ async function linkFlowArtifactWithEmception({ runtimeSource, invokeHeader, gene
       const linkCommand =
         `em++ ${workDir}/flow_runtime.o ${workDir}/flow-manifest-exports.o ${workDir}/flow-program-exports.o ` +
         `${objectPaths.join(" ")} -O3 -s STANDALONE_WASM=1 -s ALLOW_MEMORY_GROWTH=1 ` +
-        `-s ERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--allow-undefined --no-entry${stackArg} ${exportArgs} ` +
+        `-s ERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--allow-undefined -Wl,--strip-debug --no-entry${stackArg} ${exportArgs} ` +
         `-o ${workDir}/flow.wasm`;
 
       for (const command of [...compileCommands, linkCommand]) {
@@ -3472,6 +3475,7 @@ async function linkFlowArtifactWithWasiThreads({
       ...(sequential
         ? ["-mbulk-memory", "-Wl,--initial-memory=16777216", "-Wl,--max-memory=2147483648"]
         : PTHREAD_FINAL_LINK_FLAGS),
+      "-Wl,--strip-debug",
       ...(stackSize !== null && stackSize > DEFAULT_WASM_STACK_SIZE_BYTES
         ? [`-Wl,-z,stack-size=${stackSize}`]
         : []),
@@ -3662,6 +3666,7 @@ export async function compileFlowProgram({
       sequential: check.threadModel === FLOW_THREAD_MODEL.WASI_SEQUENTIAL,
       stackSize: effectiveStackSize,
     });
+    wasmBytes = stripNonEssentialWasmSections(wasmBytes).wasmBytes;
     wasmBytes = appendWasmCustomSection(
       wasmBytes,
       SDS_MANIFEST_SECTION_NAME,

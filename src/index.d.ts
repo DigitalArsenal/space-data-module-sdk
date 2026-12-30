@@ -1908,6 +1908,22 @@ export function parseSingleFileBundle(
   wasmBytes: Uint8Array,
 ): Promise<ParsedSingleFileBundle>;
 
+export const NON_ESSENTIAL_WASM_CUSTOM_SECTION_NAMES: readonly string[];
+export const NON_ESSENTIAL_WASM_CUSTOM_SECTION_PREFIXES: readonly string[];
+
+export function isNonEssentialWasmCustomSectionName(name: string): boolean;
+
+export interface StripNonEssentialWasmSectionsResult {
+  wasmBytes: Uint8Array;
+  removedSections: string[];
+  removedBytes: number;
+}
+
+export function stripNonEssentialWasmSections(
+  wasmBytes: Uint8Array | ArrayBuffer | ArrayBufferView,
+  options?: Record<string, unknown>,
+): StripNonEssentialWasmSectionsResult;
+
 export function parseWasmModuleSections(
   bytes: Uint8Array,
 ): { id: number; payload: Uint8Array }[];
