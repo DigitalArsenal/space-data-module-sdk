@@ -2,9 +2,9 @@
 
 > Build a WebAssembly module that plugs into the Space Data Network and into
 > any consuming engine through a uniform harness ABI. One family per kind of
-> scenario behavior; one thirteen-section spine per family. Statuses below are
-> literal: only SHIPPED families have a ratified generated header, a
-> conformance kit and a reference module.
+> module; one thirteen-section spine per ratified family. Statuses below are
+> literal and rate the family's CONTRACT: build against SHIPPED only. Modules
+> of every other status use the generic records-in, records-out invoke envelope.
 
 Toolchain, non-negotiable: compile guest modules with
 `clang --target=wasm32-wasip1-threads` (pinned WASI SDK). `emcc -pthread` is
@@ -18,39 +18,67 @@ WasmEdge, which breaks tri-runtime isomorphism. Modules must be EH-free.
 - [Conformance kit](https://digitalarsenal.github.io/space-data-module-sdk/conformance.html): self-test commands and what each asserts.
 - [Protect and sign](https://digitalarsenal.github.io/space-data-module-sdk/protect-and-sign.html): artifact protection and signing.
 - [Publication and listing](https://digitalarsenal.github.io/space-data-module-sdk/publication-submission.html): publication records and submission.
+- [Capability graph](https://digitalarsenal.github.io/space-data-module-sdk/capability-graph.html): find the modules that already take or give a record, offline.
 
 ## Harness families
 
-### Dynamics
+35 families. The names in parentheses are the `pluginFamily` values a manifest declares.
 
-- [Propagator](https://digitalarsenal.github.io/space-data-module-sdk/families/propagator.html) — SHIPPED. Advance a vehicle state to a requested epoch. The reference family: generated header, conformance kit, reference module.
-- [Maneuver](https://digitalarsenal.github.io/space-data-module-sdk/families/maneuver.html) — EXPERIMENTAL. Apply an impulsive or finite burn to a state and report the resulting trajectory change.
-- [Propulsion](https://digitalarsenal.github.io/space-data-module-sdk/families/propulsion.html) — PLANNED. Model thrust production and propellant consumption as a supplier to the maneuver family.
-- [Attitude](https://digitalarsenal.github.io/space-data-module-sdk/families/attitude.html) — PLANNED. Produce body orientation over time, independent of translational state.
-- [GNC](https://digitalarsenal.github.io/space-data-module-sdk/families/gnc.html) — PLANNED. Closed-loop guidance, navigation and control that commands the maneuver and attitude families.
+### Motion, dynamics and control
 
-### Environment and interaction
+- [Propagator](https://digitalarsenal.github.io/space-data-module-sdk/families/propagator.html) (propagator) — SHIPPED. Advance a vehicle state to a requested epoch. The reference family: generated header, conformance kit, reference module.
+- [Dynamics](https://digitalarsenal.github.io/space-data-module-sdk/families/dynamics.html) (dynamics, basilisk) — EXPERIMENTAL. Vehicles as bodies with parts: launch ascent, rovers, aircraft, piloted spacecraft, contact and docking. Replaces the deprecated basilisk family name.
+- [Maneuver](https://digitalarsenal.github.io/space-data-module-sdk/families/maneuver.html) (maneuver) — EXPERIMENTAL. Apply an impulsive or finite burn to a state and report the resulting trajectory change.
+- [Propulsion](https://digitalarsenal.github.io/space-data-module-sdk/families/propulsion.html) (propulsion) — PLANNED. Model thrust production and propellant consumption as a supplier to the maneuver family.
+- [Attitude](https://digitalarsenal.github.io/space-data-module-sdk/families/attitude.html) (attitude) — PLANNED. Produce body orientation over time, independent of translational state.
+- [GNC](https://digitalarsenal.github.io/space-data-module-sdk/families/gnc.html) (gnc) — PLANNED. Closed-loop guidance, navigation and control that commands the maneuver and attitude families.
+- [Resources](https://digitalarsenal.github.io/space-data-module-sdk/families/resources.html) (resources) — PLANNED. Spacecraft power, heat, cryogenic propellant and solar arrays, evaluated together against a schedule.
 
-- [RF](https://digitalarsenal.github.io/space-data-module-sdk/families/rf.html) — DESIGNED. Link budgets, coverage and interference. Records-in/records-out RF needs no harness; the harness exists for RF that writes scene state.
-- [Sensor](https://digitalarsenal.github.io/space-data-module-sdk/families/sensor.html) — PLANNED. Detection geometry and sensor tasking: what an instrument can see, when.
-- [Signature](https://digitalarsenal.github.io/space-data-module-sdk/families/signature.html) — PLANNED. Observable signature models — radar cross section, optical magnitude, thermal.
-- [Environment](https://digitalarsenal.github.io/space-data-module-sdk/families/environment.html) — PLANNED. Atmosphere, gravity field, magnetic field, and radiation environment models consumed by other families.
-- [Obstruction](https://digitalarsenal.github.io/space-data-module-sdk/families/obstruction.html) — DESIGNED. Line-of-sight occlusion against arbitrary 3D geometry with per-material electromagnetic properties.
+### RF, sensing, signatures and environment
 
-### Event physics
+- [RF](https://digitalarsenal.github.io/space-data-module-sdk/families/rf.html) (comms) — DESIGNED. Link budgets, coverage and interference. Records-in/records-out RF needs no harness; the harness exists for RF that writes scene state.
+- [RF decoder](https://digitalarsenal.github.io/space-data-module-sdk/families/rf-decoder.html) (rf_decoder) — EXPERIMENTAL. Turn captured IQ or telemetry frames into RF observations and decoded frames, with no I/O capability at all. Ships a template.
+- [Electronic warfare](https://digitalarsenal.github.io/space-data-module-sdk/families/ew.html) (ew) — PLANNED. Interference, jamming, spoofing and countermeasures, and finding the emitter behind them.
+- [Sensor](https://digitalarsenal.github.io/space-data-module-sdk/families/sensor.html) (sensor) — PLANNED. Detection geometry and sensor tasking: what an instrument can see, when.
+- [Signature](https://digitalarsenal.github.io/space-data-module-sdk/families/signature.html) (signature) — PLANNED. Observable signature models: radar cross section, optical magnitude, thermal, plume.
+- [Environment](https://digitalarsenal.github.io/space-data-module-sdk/families/environment.html) (environment) — PLANNED. Atmosphere, gravity field, magnetic field, and radiation environment models consumed by other families.
+- [Obstruction](https://digitalarsenal.github.io/space-data-module-sdk/families/obstruction.html) (obstruction) — DESIGNED. Line-of-sight occlusion against terrain and 3D geometry with per-material electromagnetic properties.
 
-- [Breakup](https://digitalarsenal.github.io/space-data-module-sdk/families/breakup.html) — PLANNED. Fragmentation events producing a debris population that must match the standard breakup model.
-- [Reentry](https://digitalarsenal.github.io/space-data-module-sdk/families/reentry.html) — PLANNED. Atmospheric reentry survivability, ablation, and ground footprint.
-- [Conjunction](https://digitalarsenal.github.io/space-data-module-sdk/families/conjunction.html) — DESIGNED. Close-approach screening and probability of collision over a catalog.
+### Event physics and safety
+
+- [Breakup](https://digitalarsenal.github.io/space-data-module-sdk/families/breakup.html) (breakup) — PLANNED. Fragmentation events producing a debris population that must match the standard breakup model.
+- [Reentry](https://digitalarsenal.github.io/space-data-module-sdk/families/reentry.html) (reentry) — PLANNED. Atmospheric reentry: heating, survivability, heat shields, parachutes and ground footprint.
+- [Conjunction](https://digitalarsenal.github.io/space-data-module-sdk/families/conjunction.html) (conjunction) — DESIGNED. Close-approach screening and probability of collision over a catalog.
 - [Effects](https://digitalarsenal.github.io/space-data-module-sdk/families/effects.html) — PLANNED. Visual and volumetric effects driven by an event physics family.
 
-### Estimation, data and logic
+### Estimation, analytics and catalog
 
-- [Estimation](https://digitalarsenal.github.io/space-data-module-sdk/families/estimation.html) — SHIPPED. Orbit determination and filtering: observations in, estimated state and covariance out.
-- [Data source](https://digitalarsenal.github.io/space-data-module-sdk/families/data-source.html) — SHIPPED. Fetch, parse and normalize external provider data into standards records inside the module.
-- [Analytics](https://digitalarsenal.github.io/space-data-module-sdk/families/analytics.html) — EXPERIMENTAL. Derived figures of merit computed over a scenario. The event-location sub-harness is shaped and measured; the rest is planned.
-- [Scheduler](https://digitalarsenal.github.io/space-data-module-sdk/families/scheduler.html) — PLANNED. Ordering and tasking of activities across a scenario timeline.
-- [Behavior](https://digitalarsenal.github.io/space-data-module-sdk/families/behavior.html) — PLANNED. Scripted or reactive decision logic that drives other families.
+- [Estimation](https://digitalarsenal.github.io/space-data-module-sdk/families/estimation.html) (orbit_determination) — SHIPPED. Orbit determination and filtering: observations in, estimated state and covariance out.
+- [Analytics](https://digitalarsenal.github.io/space-data-module-sdk/families/analytics.html) (analysis) — EXPERIMENTAL. Derived figures of merit computed over a scenario. The event-location sub-harness is shaped and measured; the rest is planned.
+- [Catalog](https://digitalarsenal.github.io/space-data-module-sdk/families/catalog.html) (catalog) — PLANNED. Curate object catalogs, resolve identifiers across them, and index what every module can do.
+
+### Data ingest, codecs and delivery
+
+- [Data source](https://digitalarsenal.github.io/space-data-module-sdk/families/data-source.html) (data_source) — SHIPPED. Fetch, parse and normalize external provider data into standards records inside the module.
+- [Data proxy](https://digitalarsenal.github.io/space-data-module-sdk/families/data-proxy.html) (data_proxy) — SHIPPED. Serve one external source by pass-through: requests go upstream, records stream back, nothing is stored but the source's metadata.
+- [Parser](https://digitalarsenal.github.io/space-data-module-sdk/families/parser.html) (parser) — PLANNED. Read a file or wire format into canonical records, with no network and no storage.
+- [Validator](https://digitalarsenal.github.io/space-data-module-sdk/families/validator.html) (validator) — PLANNED. Check records for integrity, physical bounds, continuity and signature before anything relies on them.
+- [Exporter](https://digitalarsenal.github.io/space-data-module-sdk/families/exporter.html) (exporter) — PLANNED. Write canonical records out as the files and reports other tools read.
+
+### Orchestration, scheduling and behavior
+
+- [Scheduler](https://digitalarsenal.github.io/space-data-module-sdk/families/scheduler.html) (scheduler) — PLANNED. Ordering and tasking of activities across a scenario timeline.
+- [Behavior](https://digitalarsenal.github.io/space-data-module-sdk/families/behavior.html) (behavior) — PLANNED. Scripted or reactive decision logic that drives other families.
+- [Scenario](https://digitalarsenal.github.io/space-data-module-sdk/families/scenario.html) (scenario) — PLANNED. Run a whole scenario, campaign or trade study so that it can be repeated exactly.
+- [Flow](https://digitalarsenal.github.io/space-data-module-sdk/families/flow.html) (flow) — EXPERIMENTAL. Many modules composed into one signed artifact, wired port to port and run by one host.
+
+### Rendering, foundation and node infrastructure
+
+- [Renderer](https://digitalarsenal.github.io/space-data-module-sdk/families/renderer.html) (renderer, shader, sdf) — EXPERIMENTAL. Produce what a scene draws: GPU compute, shaders, signed distance fields, splats and point tiles.
+- [Foundation](https://digitalarsenal.github.io/space-data-module-sdk/families/foundation.html) (foundation) — PLANNED. Shared math that other modules consume: frames, time scales, attitude kinematics, numerics.
+- [Storage](https://digitalarsenal.github.io/space-data-module-sdk/families/storage.html) (storage) — PLANNED. Persist, index, archive and query records.
+- [Licensing](https://digitalarsenal.github.io/space-data-module-sdk/families/licensing.html) (licensing) — PLANNED. Protect a module, grant it to a licensee, and open it on their side.
+- [Infrastructure](https://digitalarsenal.github.io/space-data-module-sdk/families/infrastructure.html) (infrastructure, bridge, publisher) — PLANNED. The node's connectors and plumbing: host capabilities as flow nodes, bridges and publication.
 
 ## Runtime contract
 
@@ -74,6 +102,8 @@ WasmEdge, which breaks tri-runtime isomorphism. Modules must be EH-free.
 
 ## Rules for an agent writing a module
 
+0. Run `npx space-data-module graph search "<words>" --root <modules checkout>`
+   before writing a module: one may already take and give the records you need.
 1. Read the family page for your family FIRST; implement the exact export set it names.
 2. Never invent an export, a struct field or an error code. If the page says a
    family is DESIGNED or PLANNED, it has no stable ABI — do not ship against it.

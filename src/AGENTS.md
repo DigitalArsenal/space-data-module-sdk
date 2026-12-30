@@ -9,6 +9,8 @@ the SDK source, not a prompt to edit SDK internals by default.
   standards validation, and compliance warnings/errors.
 - `src/manifest/AGENTS.md`, `src/compliance/AGENTS.md`, `src/bundle/AGENTS.md`,
   and `src/auth/AGENTS.md` provide narrower rules for those owners.
+- `src/graph`: the offline capability graph over `plugin-manifest.json` files
+  (`docs/capability-graph.md`).
 - `src/compiler`: compile flow, manifest embedding, runtime targets, toolchains,
   and artifact layout.
 - `src/bundle`: REC+MBL single-file packaging, wasm section handling, and vector compatibility.

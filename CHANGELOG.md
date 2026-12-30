@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.30.0 — 2026-12-30
+
+- Every kind of module on the network has a family of its own (stack `#4503`). `PluginFamily` gains 18 members, `DYNAMICS = 21` to `CATALOG = 38`; `0` to `20` are unchanged. `BASILISK` is deprecated in favor of `DYNAMICS`.
+- New registry `src/manifest/families.js`: 35 harness families in 7 groups, exported as `HARNESS_FAMILIES`, `HARNESS_FAMILY_GROUPS`, `HARNESS_FAMILY_STATUSES`, `getHarnessFamily` and `harnessFamilyForPluginFamily`. It replaces the nineteen-family list of August 2026. New `sdsCapabilityClassByFamily` maps every member to its `$CCT` capability class. `normalizePluginFamily`, `pluginFamilyByName`, `sdsPluginCategoryByFamily` and `UnknownPluginFamilyError` are exported too.
+- New command `space-data-module graph <search|explain|producers|consumers|compose|path|impact|coverage>` and the same functions as an API: an offline graph of modules, methods and the Space Data Standards records on their ports (`docs/capability-graph.md`).
+- The documentation site has a page for every family, a coverage table for every `PluginFamily` member, and lists the modules that already ship under families whose ABI is still planned.
+- `npm run check:generated-bindings` now also checks the `PluginFamily` bindings against `schemas/PluginManifest.fbs`. `node scripts/generate-orbpro-bindings.mjs --plugin-family` regenerates them alone.
+- The bytes of the `$PLG` record embedded in an artifact do not change for any family that existed before.
+
 ## 0.25.0 — 2026-12-29
 
 - Pin `spacedatastandards.org` to `1.395.0` (stack `#4426` / `#4193`) in the SDK and scaffolded module templates (`templates/pins.json`): adds wide standards `$VAS` (Vehicle Assembly Specification, ordinal `363`) and `$WLD` (World / Surface Outpost State, ordinal `364`), plus additive launch/recovery/orbital extensions on `$ROC`, `$SPC`, `$SIT` (`LAUNCH_PAD_SPEC`), `$VAM` (attach sockets, nozzle exits, RCS ports, chute anchors, leg pivots, stations), `$PVD`, and `$PVS` (`STAGE_SEPARATION_EVENTS`, lightweight `BREAKUP_EVENTS`, `PARACHUTE_STATES`, `BUOYANCY_STATE`, `CATCH_STATE`, `PVSOceanState`, `CLAMPS_LOCKED`, and WASM-computed navball body vectors).

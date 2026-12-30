@@ -64,22 +64,26 @@
       <section class="section" aria-labelledby="families-title">
         <div class="section-head">
           <p class="eyebrow">Module types</p>
-          <h2 id="families-title">Nineteen module types, one interface each</h2>
+          <h2 id="families-title">Thirty-five module types, one interface each</h2>
           <p>
-            Each kind of module, from a propagator to a sensor to a data
-            connector, has one standard interface. The specifications call these
-            harness families. Every one is documented against the same
-            thirteen-section outline, and only those marked Shipped have a
-            ratified generated header, a conformance kit and a reference module.
+            Every module on the Space Data Network, from a propagator to a
+            sensor to a data connector, belongs to one of these types. The
+            specifications call them harness families. The label on each says how
+            settled its interface is: build against Shipped, expect change in
+            Experimental, and use the generic module interface for the rest.
           </p>
         </div>
       <div class="family-group">
-        <h3>Dynamics</h3>
-        <p>How a vehicle's state evolves: propagation, maneuvers, thrust, orientation, and closed-loop control.</p>
+        <h3>Motion, dynamics and control</h3>
+        <p>How a vehicle's state evolves: propagation, vehicle dynamics, burns, thrust, orientation, closed-loop control, and the power and heat that limit them.</p>
         <div class="card-grid">
           <a class="card" href="./families/propagator.html">
             <div class="card-head"><h4>Propagator</h4><span class="pill pill-shipped">shipped</span></div>
             <p>Advance a vehicle state to a requested epoch. The reference family: generated header, conformance kit, reference module.</p>
+          </a>
+          <a class="card" href="./families/dynamics.html">
+            <div class="card-head"><h4>Dynamics</h4><span class="pill pill-experimental">experimental</span></div>
+            <p>Vehicles as bodies with parts: launch ascent, rovers, aircraft, piloted spacecraft, contact and docking. Replaces the deprecated basilisk family name.</p>
           </a>
           <a class="card" href="./families/maneuver.html">
             <div class="card-head"><h4>Maneuver</h4><span class="pill pill-experimental">experimental</span></div>
@@ -97,15 +101,27 @@
             <div class="card-head"><h4>GNC</h4><span class="pill pill-planned">planned</span></div>
             <p>Closed-loop guidance, navigation and control that commands the maneuver and attitude families.</p>
           </a>
+          <a class="card" href="./families/resources.html">
+            <div class="card-head"><h4>Resources</h4><span class="pill pill-planned">planned</span></div>
+            <p>Spacecraft power, heat, cryogenic propellant and solar arrays, evaluated together against a schedule.</p>
+          </a>
         </div>
       </div>
       <div class="family-group">
-        <h3>Environment and interaction</h3>
-        <p>How a vehicle interacts with its surroundings: radio frequency, sensing, observable signature, environment models, and line-of-sight obstruction.</p>
+        <h3>RF, sensing, signatures and environment</h3>
+        <p>How a vehicle meets its surroundings: radio frequency, electronic warfare, sensing, observable signature, environment models, and what blocks the line of sight.</p>
         <div class="card-grid">
           <a class="card" href="./families/rf.html">
             <div class="card-head"><h4>RF</h4><span class="pill pill-designed">designed</span></div>
             <p>Link budgets, coverage and interference. Records-in/records-out RF needs no harness; the harness exists for RF that writes scene state.</p>
+          </a>
+          <a class="card" href="./families/rf-decoder.html">
+            <div class="card-head"><h4>RF decoder</h4><span class="pill pill-experimental">experimental</span></div>
+            <p>Turn captured IQ or telemetry frames into RF observations and decoded frames, with no I/O capability at all. Ships a template.</p>
+          </a>
+          <a class="card" href="./families/ew.html">
+            <div class="card-head"><h4>Electronic warfare</h4><span class="pill pill-planned">planned</span></div>
+            <p>Interference, jamming, spoofing and countermeasures, and finding the emitter behind them.</p>
           </a>
           <a class="card" href="./families/sensor.html">
             <div class="card-head"><h4>Sensor</h4><span class="pill pill-planned">planned</span></div>
@@ -113,7 +129,7 @@
           </a>
           <a class="card" href="./families/signature.html">
             <div class="card-head"><h4>Signature</h4><span class="pill pill-planned">planned</span></div>
-            <p>Observable signature models — radar cross section, optical magnitude, thermal.</p>
+            <p>Observable signature models: radar cross section, optical magnitude, thermal, plume.</p>
           </a>
           <a class="card" href="./families/environment.html">
             <div class="card-head"><h4>Environment</h4><span class="pill pill-planned">planned</span></div>
@@ -121,12 +137,12 @@
           </a>
           <a class="card" href="./families/obstruction.html">
             <div class="card-head"><h4>Obstruction</h4><span class="pill pill-designed">designed</span></div>
-            <p>Line-of-sight occlusion against arbitrary 3D geometry with per-material electromagnetic properties.</p>
+            <p>Line-of-sight occlusion against terrain and 3D geometry with per-material electromagnetic properties.</p>
           </a>
         </div>
       </div>
       <div class="family-group">
-        <h3>Event physics</h3>
+        <h3>Event physics and safety</h3>
         <p>Discrete events that create or destroy state: fragmentation, atmospheric reentry, close approaches, and their visual effects.</p>
         <div class="card-grid">
           <a class="card" href="./families/breakup.html">
@@ -135,7 +151,7 @@
           </a>
           <a class="card" href="./families/reentry.html">
             <div class="card-head"><h4>Reentry</h4><span class="pill pill-planned">planned</span></div>
-            <p>Atmospheric reentry survivability, ablation, and ground footprint.</p>
+            <p>Atmospheric reentry: heating, survivability, heat shields, parachutes and ground footprint.</p>
           </a>
           <a class="card" href="./families/conjunction.html">
             <div class="card-head"><h4>Conjunction</h4><span class="pill pill-designed">designed</span></div>
@@ -148,21 +164,53 @@
         </div>
       </div>
       <div class="family-group">
-        <h3>Estimation, data and logic</h3>
-        <p>Turning observations into state, bringing data in, and deciding what happens next.</p>
+        <h3>Estimation, analytics and catalog</h3>
+        <p>Turning observations into state, state into figures of merit, and many sources into one catalog.</p>
         <div class="card-grid">
           <a class="card" href="./families/estimation.html">
             <div class="card-head"><h4>Estimation</h4><span class="pill pill-shipped">shipped</span></div>
             <p>Orbit determination and filtering: observations in, estimated state and covariance out.</p>
           </a>
-          <a class="card" href="./families/data-source.html">
-            <div class="card-head"><h4>Data source</h4><span class="pill pill-shipped">shipped</span></div>
-            <p>Fetch, parse and normalize external provider data into standards records inside the module.</p>
-          </a>
           <a class="card" href="./families/analytics.html">
             <div class="card-head"><h4>Analytics</h4><span class="pill pill-experimental">experimental</span></div>
             <p>Derived figures of merit computed over a scenario. The event-location sub-harness is shaped and measured; the rest is planned.</p>
           </a>
+          <a class="card" href="./families/catalog.html">
+            <div class="card-head"><h4>Catalog</h4><span class="pill pill-planned">planned</span></div>
+            <p>Curate object catalogs, resolve identifiers across them, and index what every module can do.</p>
+          </a>
+        </div>
+      </div>
+      <div class="family-group">
+        <h3>Data ingest, codecs and delivery</h3>
+        <p>Bringing outside data in, reading and checking it, and writing it out in the formats other tools expect.</p>
+        <div class="card-grid">
+          <a class="card" href="./families/data-source.html">
+            <div class="card-head"><h4>Data source</h4><span class="pill pill-shipped">shipped</span></div>
+            <p>Fetch, parse and normalize external provider data into standards records inside the module.</p>
+          </a>
+          <a class="card" href="./families/data-proxy.html">
+            <div class="card-head"><h4>Data proxy</h4><span class="pill pill-shipped">shipped</span></div>
+            <p>Serve one external source by pass-through: requests go upstream, records stream back, nothing is stored but the source's metadata.</p>
+          </a>
+          <a class="card" href="./families/parser.html">
+            <div class="card-head"><h4>Parser</h4><span class="pill pill-planned">planned</span></div>
+            <p>Read a file or wire format into canonical records, with no network and no storage.</p>
+          </a>
+          <a class="card" href="./families/validator.html">
+            <div class="card-head"><h4>Validator</h4><span class="pill pill-planned">planned</span></div>
+            <p>Check records for integrity, physical bounds, continuity and signature before anything relies on them.</p>
+          </a>
+          <a class="card" href="./families/exporter.html">
+            <div class="card-head"><h4>Exporter</h4><span class="pill pill-planned">planned</span></div>
+            <p>Write canonical records out as the files and reports other tools read.</p>
+          </a>
+        </div>
+      </div>
+      <div class="family-group">
+        <h3>Orchestration, scheduling and behavior</h3>
+        <p>Deciding what happens next, when, and in what order, and composing modules into one running graph.</p>
+        <div class="card-grid">
           <a class="card" href="./families/scheduler.html">
             <div class="card-head"><h4>Scheduler</h4><span class="pill pill-planned">planned</span></div>
             <p>Ordering and tasking of activities across a scenario timeline.</p>
@@ -170,6 +218,40 @@
           <a class="card" href="./families/behavior.html">
             <div class="card-head"><h4>Behavior</h4><span class="pill pill-planned">planned</span></div>
             <p>Scripted or reactive decision logic that drives other families.</p>
+          </a>
+          <a class="card" href="./families/scenario.html">
+            <div class="card-head"><h4>Scenario</h4><span class="pill pill-planned">planned</span></div>
+            <p>Run a whole scenario, campaign or trade study so that it can be repeated exactly.</p>
+          </a>
+          <a class="card" href="./families/flow.html">
+            <div class="card-head"><h4>Flow</h4><span class="pill pill-experimental">experimental</span></div>
+            <p>Many modules composed into one signed artifact, wired port to port and run by one host.</p>
+          </a>
+        </div>
+      </div>
+      <div class="family-group">
+        <h3>Rendering, foundation and node infrastructure</h3>
+        <p>What everything else stands on: drawing, shared math, storage, licensing, and the node's own plumbing.</p>
+        <div class="card-grid">
+          <a class="card" href="./families/renderer.html">
+            <div class="card-head"><h4>Renderer</h4><span class="pill pill-experimental">experimental</span></div>
+            <p>Produce what a scene draws: GPU compute, shaders, signed distance fields, splats and point tiles.</p>
+          </a>
+          <a class="card" href="./families/foundation.html">
+            <div class="card-head"><h4>Foundation</h4><span class="pill pill-planned">planned</span></div>
+            <p>Shared math that other modules consume: frames, time scales, attitude kinematics, numerics.</p>
+          </a>
+          <a class="card" href="./families/storage.html">
+            <div class="card-head"><h4>Storage</h4><span class="pill pill-planned">planned</span></div>
+            <p>Persist, index, archive and query records.</p>
+          </a>
+          <a class="card" href="./families/licensing.html">
+            <div class="card-head"><h4>Licensing</h4><span class="pill pill-planned">planned</span></div>
+            <p>Protect a module, grant it to a licensee, and open it on their side.</p>
+          </a>
+          <a class="card" href="./families/infrastructure.html">
+            <div class="card-head"><h4>Infrastructure</h4><span class="pill pill-planned">planned</span></div>
+            <p>The node's connectors and plumbing: host capabilities as flow nodes, bridges and publication.</p>
           </a>
         </div>
       </div>
@@ -197,20 +279,46 @@
 <li>Exactly one generic consumer port exists per family.</li>
 </ol>
 <h2 id="status-vocabulary"><a class="anchor" href="#status-vocabulary" aria-hidden="true">#</a>Status vocabulary</h2>
-<p>Status on this site is literal, and is taken from the ratified harness-family taxonomy of 2026-08-14. It is not aspirational.</p>
-<div class="table-wrap"><table><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>Shipped</td><td>Ratified <code>.fbs</code> single source, generated header with a drift gate, conformance kit, reference module. Build against it.</td></tr><tr><td>Experimental</td><td>Real code exists and the shape is taking form, but it is not frozen and known defects are open. Do not ship a commercial module against it.</td></tr><tr><td>Designed</td><td>An ABI has been drafted against a real consumer. No generated header, no conformance kit, no reference module has landed.</td></tr><tr><td>Planned</td><td>A ratified entry in the taxonomy whose individual shape has not been ratified. Nothing is implemented.</td></tr></tbody></table></div>
-<p><strong>Propagator</strong>, <strong>estimation</strong>, and <strong>data-source</strong> are Shipped. <strong>Maneuver</strong> and <strong>analytics</strong> are Experimental — analytics on the strength of ONE sub-harness, <a href="./events-abi.html">event location</a>, whose <code>.fbs</code>, generated header, drift gate, shared runner and measured parity envelope have landed and whose conformance kit has not. Only <strong>rf</strong>, <strong>obstruction</strong> and <strong>conjunction</strong> are Designed. Every other family is Planned, and its status has not been ratified individually — a Planned page states scope and nothing more.</p>
-<p>A sub-harness is not a twentieth family. The nineteen-family taxonomy above is owner-ratified: a capability that fits inside a ratified family arrives as a sub-harness with its own contract document, and the family page states exactly which part of it is shaped.</p>
-<p>Where a family page says a thing does not exist, that is a checked statement about the tree today, not a placeholder.</p>
+<p>Status on this site is literal. It rates the family's contract, not whether modules of that kind exist. Modules ship today under families whose contract is still Planned, and each family page lists them.</p>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>Shipped</td><td>The contract is fixed, and a template or reference module follows it. Build against it.</td></tr><tr><td>Experimental</td><td>Real code exists and the shape is taking form, but it is not frozen. Do not ship a commercial module against it.</td></tr><tr><td>Designed</td><td>An ABI has been drafted against a real consumer. No generated header, conformance kit or reference module has landed.</td></tr><tr><td>Planned</td><td>The family is in the taxonomy and its own ABI has not been ratified. Modules use the generic invoke envelope.</td></tr></tbody></table></div>
+<ul>
+<li><strong>Shipped:</strong> propagator and estimation, each with a ratified <code>.fbs</code> source, a generated header behind a drift gate, a conformance kit and a reference module; data source and data proxy, each with a written contract, a template and modules in service, but no conformance kit.</li>
+<li><strong>Experimental:</strong> maneuver, dynamics, RF decoder, analytics, flow and renderer. Each page says what exists and what is still missing. Analytics is here for one sub-harness, <a href="./events-abi.html">event location</a>.</li>
+<li><strong>Designed:</strong> RF, obstruction and conjunction.</li>
+<li><strong>Planned:</strong> the other 22.</li>
+</ul>
+<p>Where a family page says a thing does not exist, that is a checked statement about the tree on the day it was written, not a placeholder.</p>
+<p>A capability that fits inside a family arrives as a sub-harness with its own contract document. It does not become a family of its own.</p>
+<h2 id="the-taxonomy-thirty-five-families-in-seven-groups"><a class="anchor" href="#the-taxonomy-thirty-five-families-in-seven-groups" aria-hidden="true">#</a>The taxonomy: thirty-five families in seven groups</h2>
+<p>The first list, of nineteen families, was ratified in August 2026. By December the network had more than 380 modules, and a third of them declared <code>analysis</code> because nothing closer existed. The owner widened the taxonomy to thirty-five families on 2026-12-30 (stack #4503). It replaces the August list; no family was dropped.</p>
+<div class="table-wrap"><table><thead><tr><th>Group</th><th>Families</th></tr></thead><tbody><tr><td>Motion, dynamics and control</td><td><a href="./families/propagator.html">Propagator</a>, <a href="./families/dynamics.html">Dynamics</a>, <a href="./families/maneuver.html">Maneuver</a>, <a href="./families/propulsion.html">Propulsion</a>, <a href="./families/attitude.html">Attitude</a>, <a href="./families/gnc.html">GNC</a>, <a href="./families/resources.html">Resources</a></td></tr><tr><td>RF, sensing, signatures and environment</td><td><a href="./families/rf.html">RF</a>, <a href="./families/rf-decoder.html">RF decoder</a>, <a href="./families/ew.html">Electronic warfare</a>, <a href="./families/sensor.html">Sensor</a>, <a href="./families/signature.html">Signature</a>, <a href="./families/environment.html">Environment</a>, <a href="./families/obstruction.html">Obstruction</a></td></tr><tr><td>Event physics and safety</td><td><a href="./families/breakup.html">Breakup</a>, <a href="./families/reentry.html">Reentry</a>, <a href="./families/conjunction.html">Conjunction</a>, <a href="./families/effects.html">Effects</a></td></tr><tr><td>Estimation, analytics and catalog</td><td><a href="./families/estimation.html">Estimation</a>, <a href="./families/analytics.html">Analytics</a>, <a href="./families/catalog.html">Catalog</a></td></tr><tr><td>Data ingest, codecs and delivery</td><td><a href="./families/data-source.html">Data source</a>, <a href="./families/data-proxy.html">Data proxy</a>, <a href="./families/parser.html">Parser</a>, <a href="./families/validator.html">Validator</a>, <a href="./families/exporter.html">Exporter</a></td></tr><tr><td>Orchestration, scheduling and behavior</td><td><a href="./families/scheduler.html">Scheduler</a>, <a href="./families/behavior.html">Behavior</a>, <a href="./families/scenario.html">Scenario</a>, <a href="./families/flow.html">Flow</a></td></tr><tr><td>Rendering, foundation and node infrastructure</td><td><a href="./families/renderer.html">Renderer</a>, <a href="./families/foundation.html">Foundation</a>, <a href="./families/storage.html">Storage</a>, <a href="./families/licensing.html">Licensing</a>, <a href="./families/infrastructure.html">Infrastructure</a></td></tr></tbody></table></div>
+<p>The registry behind this table, the site and the graph command is <code>src/manifest/families.js</code>, exported as <code>HARNESS_FAMILIES</code>.</p>
 <h2 id="vehicle-domains-are-not-a-harness-family"><a class="anchor" href="#vehicle-domains-are-not-a-harness-family" aria-hidden="true">#</a>Vehicle domains are not a harness family</h2>
 <p>Space, air, ground and naval vehicles do not each get a harness. The vehicle domain is a declaration in the module manifest — state space, frames, and degrees of freedom — consumed by whichever family the module implements. A ground-vehicle propagator and a spacecraft propagator implement the same propagator export set and differ in the manifest.</p>
-<h2 id="harness-families-are-not-the-runtime-pluginfamily-enum"><a class="anchor" href="#harness-families-are-not-the-runtime-pluginfamily-enum" aria-hidden="true">#</a>Harness families are not the runtime <code>PluginFamily</code> enum</h2>
-<p>Two vocabularies exist and they are not the same list.</p>
+<h2 id="which-name-goes-in-a-manifest"><a class="anchor" href="#which-name-goes-in-a-manifest" aria-hidden="true">#</a>Which name goes in a manifest</h2>
+<p>Four vocabularies describe what kind of module a module is. They answer different questions.</p>
 <ul>
-<li>The <strong>harness-family taxonomy</strong> on this site is the owner-ratified list of ABI-bearing plugin kinds: propagator, maneuver, propulsion, attitude, gnc, rf, sensor, signature, environment, obstruction, breakup, reentry, conjunction, effects, estimation, data-source, analytics, scheduler, behavior.</li>
-<li>The <strong><code>PluginFamily</code> enum</strong> in <code>schemas/PluginManifest.fbs</code> is the SDK's internal manifest classification (<code>SENSOR</code>, <code>PROPAGATOR</code>, <code>RENDERER</code>, <code>ANALYSIS</code>, <code>DATA_SOURCE</code>, <code>COMMS</code>, <code>SHADER</code>, <code>SDF</code>, <code>INFRASTRUCTURE</code>, <code>FLOW</code>, <code>BRIDGE</code>, <code>MANEUVER</code>, <code>ORBIT_DETERMINATION</code>, <code>FOUNDATION</code>, <code>PARSER</code>, <code>VALIDATOR</code>, <code>EXPORTER</code>, <code>PUBLISHER</code>, <code>BASILISK</code>, <code>DATA_PROXY</code>). It is what a manifest declares today. The data-source family has two members: <code>DATA_SOURCE</code> (an ingest, records stored on the node) and <code>DATA_PROXY</code> (records passed through, only the source's <code>$DSR</code> kept; <a href="./data-proxy.html">Data proxy sources</a>).</li>
+<li><strong><code>pluginFamily</code></strong> is what an author writes in <code>plugin-manifest.json</code>: the lower-case name of a <code>PluginFamily</code> member in <code>schemas/PluginManifest.fbs</code>.</li>
+<li><strong>A harness family</strong> is a page on this site and, once ratified, an ABI. Every <code>PluginFamily</code> member belongs to exactly one. A page can own several members, and <a href="./families/effects.html">Effects</a> owns none yet.</li>
+<li><strong>The <code>$CCT</code> capability class</strong> is the category of the Space Data Standards catalog record. It is the authoritative one for listing and search.</li>
+<li><strong>The <code>$PLG</code> plugin category</strong> is the older category on the published module record. It is deprecated in favor of the capability class, and has fewer values, so several families share one.</li>
 </ul>
-<p>They overlap but do not correspond one-to-one, and a family in the taxonomy may project onto a broader <code>PluginFamily</code> member until a dedicated one is minted. Do not file a mismatch between the two lists as a bug; the family pages state which enum member each family projects onto.</p>
+<h3 id="coverage"><a class="anchor" href="#coverage" aria-hidden="true">#</a>Coverage</h3>
+<p>Every member, the page that documents it, and the values it takes on the wire. The enum is append-only: a member never changes its number.</p>
+<div class="table-wrap"><table><thead><tr><th>No.</th><th><code>PluginFamily</code></th><th>Page</th><th><code>$CCT</code> capability class</th><th>Legacy <code>$PLG</code> category</th></tr></thead><tbody><tr><td>0</td><td><code>SENSOR</code></td><td><a href="./families/sensor.html">Sensor</a></td><td><code>SENSORS_AND_COVERAGE</code></td><td><code>Sensor</code></td></tr><tr><td>1</td><td><code>PROPAGATOR</code></td><td><a href="./families/propagator.html">Propagator</a></td><td><code>PROPAGATION</code></td><td><code>Propagator</code></td></tr><tr><td>2</td><td><code>RENDERER</code></td><td><a href="./families/renderer.html">Renderer</a></td><td><code>VISUALIZATION_AND_RENDERING</code></td><td><code>Renderer</code></td></tr><tr><td>3</td><td><code>ANALYSIS</code></td><td><a href="./families/analytics.html">Analytics</a></td><td><code>MISSION_DESIGN_AND_ANALYSIS</code></td><td><code>Analysis</code></td></tr><tr><td>4</td><td><code>DATA_SOURCE</code></td><td><a href="./families/data-source.html">Data source</a></td><td><code>DATA_SOURCES_AND_INGEST</code></td><td><code>DataSource</code></td></tr><tr><td>5</td><td><code>COMMS</code></td><td><a href="./families/rf.html">RF</a></td><td><code>RF_AND_COMMUNICATIONS</code></td><td><code>Comms</code></td></tr><tr><td>6</td><td><code>SHADER</code></td><td><a href="./families/renderer.html">Renderer</a></td><td><code>VISUALIZATION_AND_RENDERING</code></td><td><code>Shader</code></td></tr><tr><td>7</td><td><code>SDF</code></td><td><a href="./families/renderer.html">Renderer</a></td><td><code>VISUALIZATION_AND_RENDERING</code></td><td><code>Analysis</code></td></tr><tr><td>8</td><td><code>INFRASTRUCTURE</code></td><td><a href="./families/infrastructure.html">Infrastructure</a></td><td><code>NODE_INFRASTRUCTURE</code></td><td><code>Infrastructure</code></td></tr><tr><td>9</td><td><code>FLOW</code></td><td><a href="./families/flow.html">Flow</a></td><td><code>FLOW_AND_COMPOSITION</code></td><td><code>Flow</code></td></tr><tr><td>10</td><td><code>BRIDGE</code></td><td><a href="./families/infrastructure.html">Infrastructure</a></td><td><code>NODE_INFRASTRUCTURE</code></td><td><code>Infrastructure</code></td></tr><tr><td>11</td><td><code>MANEUVER</code></td><td><a href="./families/maneuver.html">Maneuver</a></td><td><code>MANEUVER_PLANNING</code></td><td><code>Maneuver</code></td></tr><tr><td>12</td><td><code>ORBIT_DETERMINATION</code></td><td><a href="./families/estimation.html">Estimation</a></td><td><code>ORBIT_DETERMINATION</code></td><td><code>Analysis</code></td></tr><tr><td>13</td><td><code>FOUNDATION</code></td><td><a href="./families/foundation.html">Foundation</a></td><td><code>FOUNDATION_AND_MATH</code></td><td><code>Foundation</code></td></tr><tr><td>14</td><td><code>PARSER</code></td><td><a href="./families/parser.html">Parser</a></td><td><code>DATA_SOURCES_AND_INGEST</code></td><td><code>Parser</code></td></tr><tr><td>15</td><td><code>VALIDATOR</code></td><td><a href="./families/validator.html">Validator</a></td><td><code>DATA_VALIDATION_AND_QUALITY</code></td><td><code>Validator</code></td></tr><tr><td>16</td><td><code>EXPORTER</code></td><td><a href="./families/exporter.html">Exporter</a></td><td><code>DATA_SOURCES_AND_INGEST</code></td><td><code>Exporter</code></td></tr><tr><td>17</td><td><code>PUBLISHER</code></td><td><a href="./families/infrastructure.html">Infrastructure</a></td><td><code>NODE_INFRASTRUCTURE</code></td><td><code>Publisher</code></td></tr><tr><td>18</td><td><code>BASILISK</code></td><td><a href="./families/dynamics.html">Dynamics</a></td><td><code>PROPAGATION</code></td><td><code>Basilisk</code></td></tr><tr><td>19</td><td><code>DATA_PROXY</code></td><td><a href="./families/data-proxy.html">Data proxy</a></td><td><code>DATA_SOURCES_AND_INGEST</code></td><td><code>DataProxy</code></td></tr><tr><td>20</td><td><code>RF_DECODER</code></td><td><a href="./families/rf-decoder.html">RF decoder</a></td><td><code>RF_AND_COMMUNICATIONS</code></td><td><code>Comms</code></td></tr><tr><td>21</td><td><code>DYNAMICS</code></td><td><a href="./families/dynamics.html">Dynamics</a></td><td><code>PROPAGATION</code></td><td><code>Propagator</code></td></tr><tr><td>22</td><td><code>PROPULSION</code></td><td><a href="./families/propulsion.html">Propulsion</a></td><td><code>MANEUVER_PLANNING</code></td><td><code>Maneuver</code></td></tr><tr><td>23</td><td><code>ATTITUDE</code></td><td><a href="./families/attitude.html">Attitude</a></td><td><code>ATTITUDE_AND_POINTING</code></td><td><code>Analysis</code></td></tr><tr><td>24</td><td><code>GNC</code></td><td><a href="./families/gnc.html">GNC</a></td><td><code>ATTITUDE_AND_POINTING</code></td><td><code>Analysis</code></td></tr><tr><td>25</td><td><code>RESOURCES</code></td><td><a href="./families/resources.html">Resources</a></td><td><code>MISSION_DESIGN_AND_ANALYSIS</code></td><td><code>Analysis</code></td></tr><tr><td>26</td><td><code>ENVIRONMENT</code></td><td><a href="./families/environment.html">Environment</a></td><td><code>SPACE_ENVIRONMENT</code></td><td><code>Physics</code></td></tr><tr><td>27</td><td><code>SIGNATURE</code></td><td><a href="./families/signature.html">Signature</a></td><td><code>SENSORS_AND_COVERAGE</code></td><td><code>Sensor</code></td></tr><tr><td>28</td><td><code>OBSTRUCTION</code></td><td><a href="./families/obstruction.html">Obstruction</a></td><td><code>SENSORS_AND_COVERAGE</code></td><td><code>Sensor</code></td></tr><tr><td>29</td><td><code>BREAKUP</code></td><td><a href="./families/breakup.html">Breakup</a></td><td><code>REENTRY_AND_BREAKUP</code></td><td><code>Analysis</code></td></tr><tr><td>30</td><td><code>REENTRY</code></td><td><a href="./families/reentry.html">Reentry</a></td><td><code>REENTRY_AND_BREAKUP</code></td><td><code>Analysis</code></td></tr><tr><td>31</td><td><code>CONJUNCTION</code></td><td><a href="./families/conjunction.html">Conjunction</a></td><td><code>CONJUNCTION_ASSESSMENT</code></td><td><code>Analysis</code></td></tr><tr><td>32</td><td><code>EW</code></td><td><a href="./families/ew.html">Electronic warfare</a></td><td><code>ELECTRONIC_WARFARE</code></td><td><code>EW</code></td></tr><tr><td>33</td><td><code>SCHEDULER</code></td><td><a href="./families/scheduler.html">Scheduler</a></td><td><code>MISSION_DESIGN_AND_ANALYSIS</code></td><td><code>Analysis</code></td></tr><tr><td>34</td><td><code>BEHAVIOR</code></td><td><a href="./families/behavior.html">Behavior</a></td><td><code>MISSION_DESIGN_AND_ANALYSIS</code></td><td><code>Analysis</code></td></tr><tr><td>35</td><td><code>SCENARIO</code></td><td><a href="./families/scenario.html">Scenario</a></td><td><code>MISSION_DESIGN_AND_ANALYSIS</code></td><td><code>Analysis</code></td></tr><tr><td>36</td><td><code>STORAGE</code></td><td><a href="./families/storage.html">Storage</a></td><td><code>DATA_STORAGE_AND_QUERY</code></td><td><code>Infrastructure</code></td></tr><tr><td>37</td><td><code>LICENSING</code></td><td><a href="./families/licensing.html">Licensing</a></td><td><code>COMMERCE_AND_LICENSING</code></td><td><code>Licensing</code></td></tr><tr><td>38</td><td><code>CATALOG</code></td><td><a href="./families/catalog.html">Catalog</a></td><td><code>CATALOG_AND_IDENTITY</code></td><td><code>Analysis</code></td></tr></tbody></table></div>
+<p>The table gives the default class of each member. A few classes have no member of their own and are reached through a page: <code>TRACKING_AND_OBSERVATION</code> through <a href="./families/estimation.html">Estimation</a>, <code>REFERENCE_FRAMES_AND_TIME</code> through <a href="./families/foundation.html">Foundation</a>, <code>GROUND_SEGMENT_AND_HARDWARE</code> through <a href="./families/scheduler.html">Scheduler</a> and <code>SECURITY_AND_IDENTITY</code> through <a href="./families/licensing.html">Licensing</a>. A module about one of those states the class in its catalog record.</p>
+<p>Two things to know when reading older artifacts:</p>
+<ul>
+<li><strong><code>BASILISK</code> is deprecated.</strong> It names a vendor's library. Use <code>dynamics</code>. The number stays so that published manifests still decode.</li>
+<li><strong>The <code>$PLG</code> record inside an artifact is coarser than this table.</strong> It carries an older <code>PLUGIN_TYPE</code> field, in which many families that predate December 2026, maneuver, foundation, parser and flow among them, are written as <code>Analysis</code>, and <code>DATA_PROXY</code> as <code>DataSource</code>. Those bytes are signed and have not changed. Read the family from <code>plugin-manifest.json</code>.</li>
+</ul>
+<p>An unknown name is refused with <code>UnknownPluginFamilyError</code>. It is never turned into <code>analysis</code>.</p>
+<h2 id="find-a-module-before-writing-one"><a class="anchor" href="#find-a-module-before-writing-one" aria-hidden="true">#</a>Find a module before writing one</h2>
+<p><code>space-data-module graph</code> reads the manifests in one or more module repositories and answers which module produces a record, what can read it, and which chain leads from one record to another. It works offline.</p>
+<div class="codeblock"><div class="codeblock-head">sh</div><pre><code>npx space-data-module graph search &quot;solar array&quot; --root ./modules
+npx space-data-module graph path OMM.fbs CDM.fbs --root ./modules
+npx space-data-module graph coverage --root ./modules</code></pre></div>
+<p><code>coverage</code> fails when a module declares a family that has no page here, so a repository can keep its modules inside this taxonomy. See <a href="./capability-graph.html">Capability graph</a>.</p>
 <h2 id="internal-plumbing-is-never-a-public-contract"><a class="anchor" href="#internal-plumbing-is-never-a-public-contract" aria-hidden="true">#</a>Internal plumbing is never a public contract</h2>
 <p>Two boundaries are permanent rulings, not maturity gaps:</p>
 <ul>
@@ -238,6 +346,7 @@
           <a href="./conformance.html"><span>2. Conformance and parity</span><small>Self-test the ABI, then prove byte-identical tri-runtime behavior.</small></a>
           <a href="./protect-and-sign.html"><span>3. Protect and sign</span><small>Encrypt the payload, attach the manifest, sign the artifact.</small></a>
           <a href="./publication-submission.html"><span>4. Publish and list</span><small>Publication records, delivery, and the listing submission flow.</small></a>
+          <a href="./capability-graph.html"><span>Find what already exists</span><small>Search modules by what they take and give, offline, before writing one.</small></a>
           <a href="./llms.txt"><span>LLM integrator contract</span><small>llms.txt — the machine-readable entry point for a coding agent.</small></a>
         </div>
       </section>

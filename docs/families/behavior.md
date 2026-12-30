@@ -1,9 +1,11 @@
 # Behavior
 
 **Status: PLANNED.** This family is a ratified entry in the harness-family
-taxonomy. Its individual shape has not been ratified, and nothing is
-implemented. This page states scope and status; it is not a contract, and it
-does not imply parity with the Designed tier.
+taxonomy. Its own ABI has not been ratified: there is no `.fbs` source, generated
+header or conformance kit for it. Modules that do this work ship today through
+the generic invoke envelope, and this page lists them. It states scope and
+status; it is not a contract, and it does not imply parity with the Designed
+tier.
 
 ## Scope
 
@@ -11,7 +13,19 @@ Scripted or reactive decision logic that drives other families: rules, state mac
 
 ## What exists today
 
-Nothing. No schema, no header, no module, no open design task.
+Modules in the first-party `space-data-network-modules` repository:
+
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `gnc/mission-executive` | The onboard mode machine: which mode runs next, and which safety gate stops it | `$GNC` to `$GNC` |
+| `analysis/intent-hypothesis` | How well each explanation of an object's behavior fits the evidence, and what the evidence does not show | `$IHE`, `$MNV`, `$OOE` to `$IHE` |
+| `analysis/threat-matrix` | Threats of several kinds to a set of assets, in one table | `$SCR`, `$SIT`, `$CDM` to `$TMX` |
+| `analysis/coa-synthesizer` | Defensive courses of action, compared and rechecked for conflicts | `$TMX`, `$COA` to `$COA`, `$DCO` |
+| `analysis/sdn-wargame-referee` | A turn of a two-sided exercise: orders judged, and what each side then believes | `$OPS`, `$ORD` to `$ADJ` |
+| `analysis/intercept-endgame` | Tracking and guidance for the last phase of an engagement | `$RDO`, `$TRK` to `$TRK`, `$MSL` |
+
+They were built before `"pluginFamily": "behavior"` existed (SDK 0.30.0) and declare
+`analysis` until their repository releases them again.
 
 Behavior and scheduler overlap and may not survive as two families. Behavior decides what to attempt; the scheduler decides when it happens against constraints. If a freeze cannot draw that line crisply, one family is the right answer rather than two.
 
@@ -29,8 +43,7 @@ and Shipped only when all of the following exist:
 - A stated tri-runtime parity envelope.
 - Exactly one generic consumer port.
 
-Until then, do not build against this family. If your work falls in this scope
-and cannot wait, build a records-in, records-out module through the
-[BYO-wasm quickstart](../byo-wasm-quickstart.html) — that path needs no harness
-and is available now — and expect to migrate to the family ABI when it is
-ratified.
+Until then there is no family ABI to build against. Build a records-in,
+records-out module through the [BYO-wasm quickstart](../byo-wasm-quickstart.html),
+as the modules above do, declare `"pluginFamily": "behavior"`, and expect to migrate to the family ABI
+when it is ratified.

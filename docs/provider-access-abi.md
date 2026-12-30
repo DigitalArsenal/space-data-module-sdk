@@ -30,11 +30,10 @@ reaches a propagator through `plugin_init_ephemeris` — see
 descriptor over a record stream would be an ABI-shaped lie, which is the exact
 failure this SDK exists to prevent.
 
-Scope note on the family matrix: `docs/harness-family-matrix.md` lists
-data-source as covered by "a conformance kit and a reference module". No
-data-source conformance kit exists — `src/conformance/index.js` freezes
-`CONFORMANCE_FAMILIES` to `["propagator"]`, which is today the only harnessed
-family with a kit. Read the matrix row as the reference-module claim only.
+Scope note: data-source is Shipped on the strength of its contract, its templates
+and its shipping modules. It has no conformance kit. `src/conformance/index.js`
+freezes `CONFORMANCE_FAMILIES` to `["estimation", "propagator"]`, the two families
+that have one.
 
 ## Table of contents
 

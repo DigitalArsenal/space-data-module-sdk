@@ -4,8 +4,8 @@
 the runner have landed and are measured. There is no conformance kit and no
 reference module yet, so this is not `Shipped` and a commercial module should
 not be sold against it. It is the **event-location sub-harness of the
-[Analytics](families/analytics.html) family** — not a twentieth harness family.
-The nineteen-family taxonomy is owner-ratified and this ABI does not amend it.
+[Analytics](families/analytics.html) family**, not a harness family of its own.
+The taxonomy is owner-ratified and this ABI does not amend it.
 
 ## Table of contents
 

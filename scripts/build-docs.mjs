@@ -19,6 +19,10 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PluginFamily } from "../src/generated/orbpro/manifest/plugin-family.js";
+import { HARNESS_FAMILIES, HARNESS_FAMILY_GROUPS, getHarnessFamily } from "../src/manifest/families.js";
+import { sdsCapabilityClassByFamily, sdsPluginCategoryByFamily } from "../src/manifest/normalize.js";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const CHECK = process.argv.includes("--check");
@@ -32,18 +36,28 @@ const CONSUMER_ASSETS = readFileSync(join(ROOT, "docs/_shell/consumer-assets.htm
 const STATUS_BLURB = {
   shipped: "Shipped contract. Generated from a ratified .fbs single source, covered by a conformance kit and a reference module.",
   experimental:
-    "Experimental. The shape exists in wave-2 form and is expected to change. Do not ship a commercial module against it yet.",
+    "Experimental. Real code exists and its shape is expected to change. Do not ship a commercial module against it yet.",
   designed:
     "Designed, not ratified. The ABI has been drafted against a real consumer but no generated header, conformance kit, or reference module has landed.",
   planned:
-    "Planned. This family is a ratified entry in the harness-family taxonomy; its individual shape has not been ratified and nothing is implemented.",
+    "Planned. The family is in the taxonomy and its ABI has not been ratified. Modules of this kind ship through the generic invoke envelope; this page lists them.",
 };
 
 /**
  * Every page on the site. `src` is the Markdown source of truth (relative to
  * docs/). `out` is the generated HTML. Pages with a `status` are harness
- * families and get a status pill plus a playground embed slot.
+ * families and get a status pill plus a playground embed slot; they come from
+ * the registry in src/manifest/families.js, the one home of the taxonomy.
  */
+const FAMILY_NAV = HARNESS_FAMILY_GROUPS.map((group) => ({
+  heading: group.title,
+  blurb: group.blurb,
+  items: group.families.map((id) => {
+    const { docOut, docSrc, title, status } = getHarnessFamily(id);
+    return { out: docOut, src: docSrc, title, family: id, status };
+  }),
+}));
+
 const NAV = [
   {
     heading: "Start here",
@@ -53,47 +67,10 @@ const NAV = [
       { out: "conformance.html", src: "conformance.md", title: "Conformance kit" },
       { out: "protect-and-sign.html", src: "protect-and-sign.md", title: "Protect and sign" },
       { out: "publication-submission.html", src: "publication-submission.md", title: "Publication and listing" },
+      { out: "capability-graph.html", src: "capability-graph.md", title: "Capability graph" },
     ],
   },
-  {
-    heading: "Dynamics",
-    items: [
-      { out: "families/propagator.html", src: "propagator-abi.md", title: "Propagator", family: "propagator", status: "shipped" },
-      { out: "families/maneuver.html", src: "families/maneuver.md", title: "Maneuver", family: "maneuver", status: "experimental" },
-      { out: "families/propulsion.html", src: "families/propulsion.md", title: "Propulsion", family: "propulsion", status: "planned" },
-      { out: "families/attitude.html", src: "families/attitude.md", title: "Attitude", family: "attitude", status: "planned" },
-      { out: "families/gnc.html", src: "families/gnc.md", title: "GNC", family: "gnc", status: "planned" },
-    ],
-  },
-  {
-    heading: "Environment and interaction",
-    items: [
-      { out: "families/rf.html", src: "families/rf.md", title: "RF", family: "rf", status: "designed" },
-      { out: "families/sensor.html", src: "families/sensor.md", title: "Sensor", family: "sensor", status: "planned" },
-      { out: "families/signature.html", src: "families/signature.md", title: "Signature", family: "signature", status: "planned" },
-      { out: "families/environment.html", src: "families/environment.md", title: "Environment", family: "environment", status: "planned" },
-      { out: "families/obstruction.html", src: "families/obstruction.md", title: "Obstruction", family: "obstruction", status: "designed" },
-    ],
-  },
-  {
-    heading: "Event physics",
-    items: [
-      { out: "families/breakup.html", src: "families/breakup.md", title: "Breakup", family: "breakup", status: "planned" },
-      { out: "families/reentry.html", src: "families/reentry.md", title: "Reentry", family: "reentry", status: "planned" },
-      { out: "families/conjunction.html", src: "families/conjunction.md", title: "Conjunction", family: "conjunction", status: "designed" },
-      { out: "families/effects.html", src: "families/effects.md", title: "Effects", family: "effects", status: "planned" },
-    ],
-  },
-  {
-    heading: "Estimation, data and logic",
-    items: [
-      { out: "families/estimation.html", src: "families/estimation.md", title: "Estimation", family: "estimation", status: "shipped" },
-      { out: "families/data-source.html", src: "provider-access-abi.md", title: "Data source", family: "data-source", status: "shipped" },
-      { out: "families/analytics.html", src: "families/analytics.md", title: "Analytics", family: "analytics", status: "experimental" },
-      { out: "families/scheduler.html", src: "families/scheduler.md", title: "Scheduler", family: "scheduler", status: "planned" },
-      { out: "families/behavior.html", src: "families/behavior.md", title: "Behavior", family: "behavior", status: "planned" },
-    ],
-  },
+  ...FAMILY_NAV,
   {
     heading: "Runtime contract",
     items: [
@@ -125,6 +102,7 @@ const NAV = [
 
 const PAGES = NAV.flatMap((group) => group.items.map((item) => ({ ...item, group: group.heading })));
 const BY_SRC = new Map(PAGES.map((page) => [page.src, page]));
+const OUTPUTS = new Set(PAGES.map((page) => page.out));
 
 /* -------------------------------------------------------------- utilities */
 
@@ -178,10 +156,11 @@ function rewriteHref(href, page) {
   const target = BY_SRC.get(targetSrc);
   if (target) return relativeLink(page.out, target.out) + suffix;
 
-  // Not a rendered page. If the referenced file exists under docs/, link it
-  // relative to THIS page's output location; otherwise it is not addressable
-  // from the site and must not become a dead link.
-  if (existsSync(join(DOCS, targetSrc))) return relativeLink(page.out, targetSrc) + suffix;
+  // Not a source of this site. If it is a page this build writes (it may not be
+  // on disk yet) or a file under docs/, link it relative to THIS page's output
+  // location; otherwise it is not addressable from the site and must not become
+  // a dead link.
+  if (OUTPUTS.has(targetSrc) || existsSync(join(DOCS, targetSrc))) return relativeLink(page.out, targetSrc) + suffix;
   if (!/^https?:/.test(path)) return null;
   return href;
 }
@@ -454,11 +433,29 @@ function statusPill(status) {
   return `<span class="pill pill-${status}">${status}</span>`;
 }
 
+/** What a manifest of this family declares, and how the standards class it. */
+function familyDeclaration(family) {
+  const code = (text) => `<code>${esc(text)}</code>`;
+  if (family.pluginFamilies.length === 0) {
+    return "No dedicated <code>pluginFamily</code>";
+  }
+  return family.pluginFamilies
+    .map(
+      (ordinal) =>
+        `${code(`pluginFamily: "${PluginFamily[ordinal].toLowerCase()}"`)} (${ordinal}) &middot; ` +
+        `<code>$CCT</code> ${code(sdsCapabilityClassByFamily[ordinal])} &middot; ` +
+        `legacy <code>$PLG</code> ${code(sdsPluginCategoryByFamily[ordinal])}`,
+    )
+    .join("<br />");
+}
+
 function renderDocPage(page, md) {
   const { html, toc } = renderMarkdown(md, page);
   const description = firstSentence(md) || `${page.title} — Space Data Module SDK documentation.`;
-  const meta = page.status
-    ? `      <p class="doc-meta">${statusPill(page.status)}<span>${esc(STATUS_BLURB[page.status])}</span></p>\n`
+  const family = page.family ? getHarnessFamily(page.family) : null;
+  const meta = family
+    ? `      <p class="doc-meta">${statusPill(family.status)}<span>${esc(family.statusNote ?? STATUS_BLURB[family.status])}</span></p>\n` +
+      `      <p class="doc-meta"><span>${familyDeclaration(family)}</span></p>\n`
     : "";
   const crumb = page.family
     ? `      <p class="breadcrumb"><a href="${relativeLink(page.out, "index.html")}">Module types</a> / ${esc(page.group)}</p>\n`
@@ -501,20 +498,19 @@ function firstSentence(md) {
 
 function renderLanding(page, md) {
   const { html } = renderMarkdown(md, page);
-  const groups = NAV.filter((g) => g.items.some((it) => it.status));
-  const cards = groups
+  const cards = FAMILY_NAV
     .map((group) => {
       const items = group.items
         .map(
           (item) => `          <a class="card" href="./${item.out}">
             <div class="card-head"><h4>${esc(item.title)}</h4>${statusPill(item.status)}</div>
-            <p>${esc(FAMILY_BLURB[item.family] || "")}</p>
+            <p>${esc(getHarnessFamily(item.family).blurb)}</p>
           </a>`,
         )
         .join("\n");
       return `      <div class="family-group">
         <h3>${esc(group.heading)}</h3>
-        <p>${esc(GROUP_BLURB[group.heading] || "")}</p>
+        <p>${esc(group.blurb)}</p>
         <div class="card-grid">
 ${items}
         </div>
@@ -549,13 +545,13 @@ ${items}
       <section class="section" aria-labelledby="families-title">
         <div class="section-head">
           <p class="eyebrow">Module types</p>
-          <h2 id="families-title">Nineteen module types, one interface each</h2>
+          <h2 id="families-title">Thirty-five module types, one interface each</h2>
           <p>
-            Each kind of module, from a propagator to a sensor to a data
-            connector, has one standard interface. The specifications call these
-            harness families. Every one is documented against the same
-            thirteen-section outline, and only those marked Shipped have a
-            ratified generated header, a conformance kit and a reference module.
+            Every module on the Space Data Network, from a propagator to a
+            sensor to a data connector, belongs to one of these types. The
+            specifications call them harness families. The label on each says how
+            settled its interface is: build against Shipped, expect change in
+            Experimental, and use the generic module interface for the rest.
           </p>
         </div>
 ${cards}
@@ -581,6 +577,7 @@ ${html}
           <a href="./conformance.html"><span>2. Conformance and parity</span><small>Self-test the ABI, then prove byte-identical tri-runtime behavior.</small></a>
           <a href="./protect-and-sign.html"><span>3. Protect and sign</span><small>Encrypt the payload, attach the manifest, sign the artifact.</small></a>
           <a href="./publication-submission.html"><span>4. Publish and list</span><small>Publication records, delivery, and the listing submission flow.</small></a>
+          <a href="./capability-graph.html"><span>Find what already exists</span><small>Search modules by what they take and give, offline, before writing one.</small></a>
           <a href="./llms.txt"><span>LLM integrator contract</span><small>llms.txt — the machine-readable entry point for a coding agent.</small></a>
         </div>
       </section>
@@ -591,35 +588,6 @@ ${siteFooter(depthOf(page))}
 </html>
 `;
 }
-
-const GROUP_BLURB = {
-  Dynamics: "How a vehicle's state evolves: propagation, maneuvers, thrust, orientation, and closed-loop control.",
-  "Environment and interaction": "How a vehicle interacts with its surroundings: radio frequency, sensing, observable signature, environment models, and line-of-sight obstruction.",
-  "Event physics": "Discrete events that create or destroy state: fragmentation, atmospheric reentry, close approaches, and their visual effects.",
-  "Estimation, data and logic": "Turning observations into state, bringing data in, and deciding what happens next.",
-};
-
-const FAMILY_BLURB = {
-  propagator: "Advance a vehicle state to a requested epoch. The reference family: generated header, conformance kit, reference module.",
-  maneuver: "Apply an impulsive or finite burn to a state and report the resulting trajectory change.",
-  propulsion: "Model thrust production and propellant consumption as a supplier to the maneuver family.",
-  attitude: "Produce body orientation over time, independent of translational state.",
-  gnc: "Closed-loop guidance, navigation and control that commands the maneuver and attitude families.",
-  rf: "Link budgets, coverage and interference. Records-in/records-out RF needs no harness; the harness exists for RF that writes scene state.",
-  sensor: "Detection geometry and sensor tasking: what an instrument can see, when.",
-  signature: "Observable signature models — radar cross section, optical magnitude, thermal.",
-  environment: "Atmosphere, gravity field, magnetic field, and radiation environment models consumed by other families.",
-  obstruction: "Line-of-sight occlusion against arbitrary 3D geometry with per-material electromagnetic properties.",
-  breakup: "Fragmentation events producing a debris population that must match the standard breakup model.",
-  reentry: "Atmospheric reentry survivability, ablation, and ground footprint.",
-  conjunction: "Close-approach screening and probability of collision over a catalog.",
-  effects: "Visual and volumetric effects driven by an event physics family.",
-  estimation: "Orbit determination and filtering: observations in, estimated state and covariance out.",
-  "data-source": "Fetch, parse and normalize external provider data into standards records inside the module.",
-  analytics: "Derived figures of merit computed over a scenario. The event-location sub-harness is shaped and measured; the rest is planned.",
-  scheduler: "Ordering and tasking of activities across a scenario timeline.",
-  behavior: "Scripted or reactive decision logic that drives other families.",
-};
 
 /* ------------------------------------------------------------------ main */
 
@@ -658,9 +626,9 @@ const llms = [
   "",
   "> Build a WebAssembly module that plugs into the Space Data Network and into",
   "> any consuming engine through a uniform harness ABI. One family per kind of",
-  "> scenario behavior; one thirteen-section spine per family. Statuses below are",
-  "> literal: only SHIPPED families have a ratified generated header, a",
-  "> conformance kit and a reference module.",
+  "> module; one thirteen-section spine per ratified family. Statuses below are",
+  "> literal and rate the family's CONTRACT: build against SHIPPED only. Modules",
+  "> of every other status use the generic records-in, records-out invoke envelope.",
   "",
   "Toolchain, non-negotiable: compile guest modules with",
   "`clang --target=wasm32-wasip1-threads` (pinned WASI SDK). `emcc -pthread` is",
@@ -674,16 +642,19 @@ const llms = [
   `- [Conformance kit](${SITE}/conformance.html): self-test commands and what each asserts.`,
   `- [Protect and sign](${SITE}/protect-and-sign.html): artifact protection and signing.`,
   `- [Publication and listing](${SITE}/publication-submission.html): publication records and submission.`,
+  `- [Capability graph](${SITE}/capability-graph.html): find the modules that already take or give a record, offline.`,
   "",
   "## Harness families",
   "",
+  `${HARNESS_FAMILIES.length} families. The names in parentheses are the \`pluginFamily\` values a manifest declares.`,
+  "",
 ];
-for (const group of NAV) {
-  if (!group.items.some((it) => it.status)) continue;
+for (const group of FAMILY_NAV) {
   llms.push(`### ${group.heading}`, "");
   for (const item of group.items) {
-    if (!item.status) continue;
-    llms.push(`- [${item.title}](${SITE}/${item.out}) — ${item.status.toUpperCase()}. ${FAMILY_BLURB[item.family] || ""}`);
+    const family = getHarnessFamily(item.family);
+    const declares = family.pluginFamilies.map((ordinal) => PluginFamily[ordinal].toLowerCase()).join(", ");
+    llms.push(`- [${item.title}](${SITE}/${item.out})${declares ? ` (${declares})` : ""} — ${item.status.toUpperCase()}. ${family.blurb}`);
   }
   llms.push("");
 }
@@ -696,6 +667,8 @@ llms.push(
   "",
   "## Rules for an agent writing a module",
   "",
+  "0. Run `npx space-data-module graph search \"<words>\" --root <modules checkout>`",
+  "   before writing a module: one may already take and give the records you need.",
   "1. Read the family page for your family FIRST; implement the exact export set it names.",
   "2. Never invent an export, a struct field or an error code. If the page says a",
   "   family is DESIGNED or PLANNED, it has no stable ABI — do not ship against it.",

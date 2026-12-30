@@ -60,9 +60,17 @@ function normalizePlgPluginFamilyName(value) {
       case 6:
         return "comms";
       case 7:
-        return "physics";
+        // SDS maps `Physics` to `$CCT` SPACE_ENVIRONMENT, and `physics` is not
+        // a family of the manifest vocabulary.
+        return "environment";
       case 8:
         return "shader";
+      case 14:
+        return "infrastructure";
+      case 15:
+        return "licensing";
+      case 19:
+        return "maneuver";
       case 3:
       default:
         return "analysis";

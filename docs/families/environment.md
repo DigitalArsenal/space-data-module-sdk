@@ -1,9 +1,11 @@
 # Environment
 
 **Status: PLANNED.** This family is a ratified entry in the harness-family
-taxonomy. Its individual shape has not been ratified, and no family ABI is
-implemented. This page states scope and status; it is not a contract, and it
-does not imply parity with the Designed tier.
+taxonomy. Its own ABI has not been ratified: there is no `.fbs` source, generated
+header or conformance kit for it. Modules that do this work ship today through
+the generic invoke envelope, and this page lists them. It states scope and
+status; it is not a contract, and it does not imply parity with the Designed
+tier.
 
 ## Scope
 
@@ -11,7 +13,19 @@ Ambient models that other families query rather than invoke directly: atmospheri
 
 ## What exists today
 
-Nothing as a family contract.
+No family contract. Modules in the first-party `space-data-network-modules` repository:
+
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `propagator/atmosphere` | Density, composition and wind at points and over grids | `$HFC`, `$WXF`, `$SPW` to `$HFC`, `$WXF` |
+| `analysis/density-calibration` | Thermospheric density corrected by what satellites measured | `$DCL`, `$OEM` to `$DCL` |
+| `analysis/radiation-belts` | Trapped radiation around the Earth and the outer planets | `$RBF`, `$SWS`, `$SPW` to `$RBF` |
+| `analysis/radiation-effects`, `analysis/space-radiation-dose` | Dose behind shielding, effects on electronics and crew, passes through the South Atlantic Anomaly | `$OEM`, `$RBF`, `$SPW` to `$RDE`, `$ACW` |
+| `analysis/space-env-threat` | What a geomagnetic storm does to drag, orbits and electronics | `$SCR`, `$SWS`, `$SPW` to `$RDE`, `$SWS` |
+| `analysis/debris-flux` | Debris and meteoroid flux on a surface | `$OMM`, `$OEM` to `$SEO` |
+
+They were built before `"pluginFamily": "environment"` existed (SDK 0.30.0) and declare
+`analysis` until their repository releases them again.
 
 This family is the clearest case for a query-shaped ABI rather than a compute-shaped one: many callers, small requests, high call frequency, and a strong requirement that two callers asking the same question at the same epoch get bit-identical answers.
 
@@ -66,8 +80,7 @@ Conformance additions this family will carry, from the provisional ports above:
 - A malformed potential file is refused with a reason, never answered with an
   empty field.
 
-Until then, do not build against this family. If your work falls in this scope
-and cannot wait, build a records-in, records-out module through the
-[BYO-wasm quickstart](../byo-wasm-quickstart.html) — that path needs no harness
-and is available now — and expect to migrate to the family ABI when it is
-ratified.
+Until then there is no family ABI to build against. Build a records-in,
+records-out module through the [BYO-wasm quickstart](../byo-wasm-quickstart.html),
+as the modules above do, declare `"pluginFamily": "environment"`, and expect to migrate to the family ABI
+when it is ratified.

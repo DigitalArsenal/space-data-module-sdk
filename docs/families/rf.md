@@ -2,8 +2,10 @@
 
 **Status: DESIGNED.** The RF ABI has been drafted against a real paying
 consumer, and the boundary of what will and will not be a public contract has
-been ruled. No `.fbs`, no generated header, no conformance kit and no reference
-module exist yet. Nothing on this page is a stable ABI.
+been ruled. No harness `.fbs`, no generated header, no conformance kit and no
+harness reference module exist yet, and nothing on this page is a stable ABI. RF
+modules that take records in and give records out ship today; they are listed
+below and need no harness.
 
 ## Doctrine
 
@@ -31,6 +33,27 @@ diffraction, Doppler and Fresnel geometry, terrain solvers, empirical and
 Longley-Rice models, bit-error-rate and modulation. Their scalar kernel-op ABI
 is internal by permanent ruling, not by maturity. It will not be offered as a
 third-party contract, and a third-party module must never be written against it.
+
+## What exists today
+
+Modules in the first-party `space-data-network-modules` repository:
+
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `analysis/rf-link-physics` | Links over terrain and through cities, noise, interference limits, planetary links, navigation signal margin | `$SIT`, `$SNR`, `$RFB`, `$OEM` to `$RFL`, `$ACW`, `$LKS` |
+| `analysis/rf-phased-array` | Phased-array patterns and beams | `$PAP`, `$BEM` to `$PAP`, `$RFL`, `$CVP` |
+| `analysis/rf-propagation-network` | Ray-traced scenes, latency, spot beams and mobile networks | `$OEM`, `$SIT`, `$RFB`, `$SNR` to `$RFL`, `$PAP`, `$LKS` |
+| `analysis/rf-passive-yield` | What a passive radio receiver would collect | `MCFG` to `$PCE` |
+| `analysis/antenna-optimizer` | Antenna designs searched for a goal | `$SNR`, `$RFB` to `$RFL`, `$PAP` |
+| `analysis/optical-laser-link` | Optical and quantum links through weather | `$OEM`, `$SIT`, `$WXF` to `$RFL`, `$ACW`, `$LKS` |
+| `analysis/ground-ops-forecast` | Pass yield, path availability and a link model fitted to a station | `$SIT`, `$SNR`, `$OEM` to `$RFL`, `$ACI` |
+
+A module of this kind declares `"pluginFamily": "comms"`, the manifest name of
+this family. `analysis/rf-phased-array` and the closed kernels do; the others
+declare `analysis`.
+
+Turning a signal into records is its own family, [RF decoder](rf-decoder.html).
+Jamming and emitter location are [electronic warfare](ew.html).
 
 ## Capability
 
@@ -118,43 +141,13 @@ parameter. Not implemented.
 None. Publishing a skeleton against an unfixed wire layout would create exactly
 the drift this family is being designed to avoid.
 
-## RF & protocol decoder starter template (`rf-decoder`)
-
-For RF and telemetry protocol decoders that turn canonical SigMF IQ capture
-metadata (`$IQC`) or demodulated transfer frames (`$TMF`) into canonical RF
-observations (`$RFO`), decoded CCSDS 132.0-B-2 transfer frames (`$TMF`), and
-CCSDS XTCE 1.2 protocol metadata (`$XTC`) with **zero ambient I/O
-capabilities**, scaffold directly from the `rf-decoder` template:
-
-```sh
-# Non-interactive loop for humans and autonomous coding agents
-npx space-data-module init --family rf-decoder --name my-decoder --out ./my-decoder --json
-cd ./my-decoder
-npm install
-
-# Compile to one wasm32-wasip1-threads artifact (dist/isomorphic/module.wasm)
-node build.mjs --unsigned
-npx space-data-module check --manifest plugin-manifest.json --wasm dist/isomorphic/module.wasm --json
-npx space-data-module sign --wasm dist/isomorphic/module.wasm --key <keypair.json> --out dist/isomorphic/module.wasm
-
-# Verify byte-identical FlatBuffer output across headless browser and native WasmEdge
-npm test
-npx space-data-module verify --wasm dist/isomorphic/module.wasm --key <keypair.json> --require-signature
-```
-
-The starter template (`templates/rf-decoder-module/`) declares
-`pluginFamily: "rf_decoder"`, `capabilities: []`, and `threadModel:
-"wasi-sequential"`, uses only canonical SDS FlatBuffer ports (`IQC.fbs` /
-`$IQC`, `RFO.fbs` / `$RFO`, `TMF.fbs` / `$TMF`, `XTC.fbs` / `$XTC`) plus
-typed `ModuleConfig.fbs` (`MCFG`), and ships a CC0-1.0 SigMF + CCSDS 132.0-B-2
-fixture E2E harness (`tests/e2e_sigmf_fixture.mjs`).
-
 ## What to do today
 
 If you are a vendor with an RF engine and you want to ship on the Space Data
 Network now:
 
-1. For RF/telemetry protocol decoders, start from `space-data-module init --family rf-decoder --name <module-name>`.
+1. For RF and telemetry protocol decoders, start from the template on the
+   [RF decoder](rf-decoder.html) page.
 2. For general records-in, records-out RF engines, follow the [BYO-wasm quickstart](../byo-wasm-quickstart.html) for the
    toolchain pin and the multi-TU build.
 3. Emit canonical SDS records (`$RFO`, `$TMF`, `$XTC`, `$RFL`, `$ACI`, `$CVP`). Use the Space Data Standards

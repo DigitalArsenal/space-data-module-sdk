@@ -839,6 +839,7 @@ call is done. Full contract, wire shapes, and failure modes:
 | Surface | Node.js | Browser |
 |---|---|---|
 | `manifest` | Yes | Yes |
+| `graph` | Yes | No |
 | `auth` | Yes | Yes |
 | `transport` | Yes | Yes |
 | `bundle` | Yes | Yes |
@@ -861,6 +862,11 @@ npx space-data-module sign --wasm dist/isomorphic/module.wasm --key <keypair.jso
 npm test
 npx space-data-module verify --wasm dist/isomorphic/module.wasm --key <keypair.json> --require-signature
 
+# Before writing a module: who already takes or gives this record? Offline, reads manifests only
+npx space-data-module graph search "solar array" --root ./modules
+npx space-data-module graph path OMM.fbs CDM.fbs --root ./modules
+npx space-data-module graph coverage --root ./modules
+
 # Validate a manifest + wasm pair
 npx space-data-module check --manifest ./manifest.json --wasm ./dist/isomorphic/module.wasm
 
@@ -876,6 +882,10 @@ npx space-data-module protect --manifest ./manifest.json --wasm ./dist/isomorphi
 # Emit a single-file bundled wasm
 npx space-data-module protect --manifest ./manifest.json --wasm ./dist/isomorphic/module.wasm --single-file-bundle --out ./dist/module.bundle.wasm
 ```
+
+The graph command is documented in [`docs/capability-graph.md`](./docs/capability-graph.md). The
+names a manifest can use for `pluginFamily`, with the page for each, are in
+[`docs/harness-family-matrix.md`](./docs/harness-family-matrix.md).
 
 ## Module Lab
 

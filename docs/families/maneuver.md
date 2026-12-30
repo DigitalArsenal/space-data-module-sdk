@@ -1,9 +1,10 @@
 # Maneuver
 
-**Status: EXPERIMENTAL.** A real maneuver module ships and a consumer-side seam
-is frozen, but the WASM invoke surface itself is not frozen and carries known
-defects. Do not ship a commercial module against this family yet. Everything
-below describes what exists, and names precisely what does not.
+**Status: EXPERIMENTAL.** Maneuver modules ship, the reference planner speaks one
+typed record, `$MPL`, in and out, and a consumer-side seam is frozen. The invoke
+surface is still not a ratified family ABI: there is no family header and no
+conformance kit. Do not ship a commercial module against this family yet.
+Everything below describes what exists, and names precisely what does not.
 
 ## Doctrine
 
@@ -29,42 +30,61 @@ two-body point-mass Earth with impulsive burns, `mu = 3.986004418e14 m^3 s^-2`
 and `Re = 6378137 m`. A module offering higher fidelity is welcome, but it must
 answer these vectors within the seam's tolerance to be a drop-in.
 
+## What exists today
+
+Modules in the first-party `space-data-network-modules` repository:
+
+| Module | What it computes | Records in and out | Declares |
+| --- | --- | --- | --- |
+| `analysis/maneuver` | The planner this page describes: transfers, Lambert, phasing, relative motion, rendezvous, collision avoidance, propellant, and the life a burn costs | `$MPL` to `$MPL`; `$MLC` | `maneuver` |
+| `analysis/targeting` | Burns solved to meet a target, and single-impulse transfers | `$OMM`, `$SLP` to `$MNV`, `$OEM` | `maneuver` |
+| `maneuver/star-search` | Multi-leg trajectory search | `$OEM`, `$SLP` to `$PSS` | `maneuver` |
+| `analysis/lambert-izzo` | Izzo's Lambert solver, and grids of it | `$LMS` to `$LMO` | `analysis` |
+| `analysis/mission-maneuvers` | Station keeping, momentum unloading, B-plane targeting, deep-space legs, disposal | `$OPM` to `$MNV`, `$OEM` | `analysis` |
+| `analysis/optimal-control` | Trajectories by optimal control | `$PCE` to `$MNV`, `$OEM` | `analysis` |
+| `analysis/rpo-control` | Guidance for proximity operations, on the maneuver work record | `$MVW` to `$MVW` | `analysis` |
+
+A new module of this kind declares `"pluginFamily": "maneuver"`.
+
 ## Import and export set
 
-**Not frozen.** The shipped module uses the SDK's generic command invoke
-surface rather than a family-specific export set. A module declares
-`invoke surface: command` in its manifest and receives a JSON command envelope:
+**Not frozen.** The planner has no family-specific exports. It uses the SDK's
+generic invoke envelope, with typed ports:
 
-```json
-{ "operation": "<name>", "params": { } }
-```
+| Method | Input ports | Output port |
+| --- | --- | --- |
+| `plan` | `$MPL` with `PROBLEM` and the matching part of `REQUEST` filled in | The same `$MPL`, answered |
+| `life_cost` | `$MLC`, the answered `$MPL`, and optional `$REM` and `$PPS` | `$MLC` |
+| `decay_inputs` | `$MLC`, `$MPL`, `$OMM` | `$MPL`, `$OMM` |
 
-Structured JSON comes back, with an `errorCode` on every failure path. The
-manifest of the shipped module declares `acceptsAnyFlatbuffer: true`, justified
-as a foreign-wire-format wildcard port — that wildcard is exactly the thing a
-frozen ABI is supposed to remove.
+Earlier releases took a JSON command envelope on a port that accepted any
+FlatBuffer. Both are gone.
 
-There is no `orbpro_maneuver_abi.h`. There is no maneuver `.fbs` message ABI.
-The freeze of this surface is open work under the graph task
-`harness-w2-maneuver-invoke-freeze`.
+There is no `orbpro_maneuver_abi.h`. The freeze of this surface is open work
+under the graph task `harness-w2-maneuver-invoke-freeze`.
 
 ## Wire layout
 
-**Not specified.** The command envelope is JSON, not a byte-exact struct. The
-typed FlatBuffer runtime wire — delta-v nodes with a mandatory frame and named
-basis, signed doubles in metres per second, epoch-or-anchor timing — is designed
-but unminted; the SDS `$MVW` maneuver-plan record does not exist. Tracked by
-`harness-w3-maneuver-plan-record-mvw`.
+**Typed, but not a generated family ABI.** The records are canonical Space Data
+Standards FlatBuffers:
 
-Until that lands, treat the JSON envelope as an implementation detail that will
-be replaced, not as a contract.
+- `$MPL`, the maneuver plan: the problem, the request, the status, the burns, the
+  arcs, the totals, the options weighed and the sampled trajectory.
+- `$MNV`, one maneuver as an event.
+- `$MVW`, the working record of closed-loop guidance.
+
+What is missing is what the propagator family has: a layout with size and offset
+locks for bulk calls, and the drift gate behind it.
 
 ## Units and frames
 
-SI end-to-end at the frozen consumer seam: metres, metres per second, seconds,
-radians. Frames must be named explicitly on every delta-v, and the reference
-module now does so unconditionally: every response carrying a delta-v emits a
-`frame` key, and there is no default to fall back on.
+On the wire, the units of `$MPL`: kilometres, kilometres per second, seconds,
+degrees. At the frozen consumer seam, SI: metres, metres per second, seconds,
+radians. The planner computes in SI and converts once, at its boundary.
+
+Frames must be named explicitly on every delta-v. In `$MPL` a burn states its
+`AXES` (`RIC`, `VNC`, `Inertial`); `Unspecified` means not stated, and is not a
+default to fall back on.
 
 ### The canonical RIC triad
 
@@ -85,15 +105,13 @@ tolerance, never a producer contract.
 
 Lambert-family operations are the one place a different frame is correct: their
 velocities are stated in the same inertial frame as the `r1` / `r2` they were
-given, so they declare `frame: "ECI"` rather than `RIC`. Declared, not assumed
-— that distinction is the whole point.
+given, so they state inertial axes rather than `RIC`. Stated, not assumed — that
+distinction is the whole point.
 
 The reference module also exposes the rotation itself, so a consumer never has
-to re-derive a triad: `transformDeltaV` takes
-`{position, velocity, deltaV, from: "RIC" | "ECI"}` and returns the rotated
-vector, the resulting frame name, and the basis. An unrecognised `from` is an
-`invalid-parameter` refusal; a purely radial state, which has no orbit normal
-and therefore no RIC frame, is `singular-configuration`.
+to re-derive a triad: an `$MPL` whose `PROBLEM` is `DeltaVTransform` returns the
+delta-v rotated between RIC and inertial axes. A purely radial state has no orbit
+normal and therefore no RIC frame, and is refused.
 
 Historically this was the family's worst defect: no frame was declared and none
 was applied — r/t/n components were written onto x/y/z raw while three distinct
@@ -102,27 +120,34 @@ RTN triads were live across the stack (D1 in
 
 ## Sentinels
 
-An unanswerable card returns an empty plan plus a diagnostic — never a zero
+In `$MPL`, `STATUS` says what happened: `Solved`, or one of `NoSolution`,
+`Infeasible`, `SingularGeometry`, `InvalidRequest` and `Failed`. A total of 0 for
+propellant means not computed.
+
+At the consumer seam an unanswerable card returns an empty plan plus a diagnostic — never a zero
 burn, and never a silently substituted approximation. A zero-length plan is a
 refusal, not a no-op maneuver.
 
 ## Identity
 
 States are passed by value into the call. There is no persistent entity handle
-in this family today; a plan is addressed by the card kind and the seed it was
-produced from.
+in this family today. An `$MPL` carries an `ID`, the object, and the target
+object for relative problems; at the consumer seam a plan is addressed by the
+card kind and the seed it was produced from.
 
 ## Threading
 
-`wasm32-wasip1-threads`, as for every family. The shipped module declares
-runtime targets browser, wasi and wasmedge. No batch or shard-write discipline
+`wasm32-wasip1-threads`, as for every family. The shipped planner declares the
+`wasi-sequential` thread model, because one call solves one request, and runtime
+targets browser, wasi and wasmedge. No batch or shard-write discipline
 is defined for this family yet, because no batch call exists.
 
 ## Error codes
 
-**Not frozen.** The envelope returns an `errorCode` on failure paths, but the
-named code set is not ratified, and an audit found a dead error path in the
-shipped implementation. Do not depend on specific numeric values.
+**Not frozen.** A refusal carries `STATUS`, a stable text `ERROR_CODE` such as
+`invalid-parameter` or `no-solution`, and a message. The set of codes is the
+planner's own and is not ratified for the family. Do not depend on the numeric
+status of the call.
 
 ## Lifetime
 
@@ -159,10 +184,10 @@ There is no reference maneuver module in this SDK to derive a canonical example
 from, and publishing an invented one against an unfrozen surface would be worse
 than publishing none. Build against the
 [propagator guest example](propagator.html) for the module skeleton, threading
-model and teardown discipline, and treat the maneuver computation itself as
-command-envelope handling until the invoke freeze lands.
+model and teardown discipline, and read and write `$MPL` on the ports until the
+invoke freeze lands.
 
-## Known defects, stated plainly
+## Known defects and gaps, stated plainly
 
 The three defects that held this surface unfrozen are **closed** as of
 `maneuver-planner` 0.5.0 (`gmat-01-defect-burn-down`). Each is recorded here
@@ -188,19 +213,22 @@ assertion is how they came back the first time:
   re-propagates every claimed departure velocity and measures the arrival miss,
   on browser and WasmEdge alike.
 
-Two gaps remain open and are NOT closed by the above:
+Two gaps named here before have closed since:
 
-- **No independent-solver cross-check runs yet.** The intended reference,
-  `space-data-network-modules/analysis/lambert-izzo` (Izzo's revisited
-  algorithm, Householder), exits with WASI code 1 on every `solve_lambert`
-  invoke — that package ships manifest tests only and has never had a
-  functional invoke test. The cross-check is written and armed in
-  `analysis/maneuver/tests/lambert_izzo_crosscheck.test.mjs`; it SKIPS with
-  that diagnosis rather than voting, and turns on by itself once the reference
-  artifact answers.
-- **The `$MVW` record is not minted**, so delta-v still travels as the reviewed
-  JSON envelope rather than a typed wire.
+- ~~No independent-solver cross-check runs.~~ **Closed, with a limit.**
+  `analysis/lambert-izzo` now answers, and
+  `analysis/maneuver/tests/lambert_izzo_crosscheck.test.mjs` compares the two on
+  browser and WasmEdge. The planner has since taken over that package's solver
+  kernel, so the comparison proves that both public surfaces give the same
+  trajectory. It is not a second, independent solver.
+- ~~The delta-v travels as a JSON envelope.~~ **Closed.** `$MPL` and `$MVW` are
+  published standards, and the planner speaks `$MPL`.
 
-The seam contract publication, the invoke freeze, and the `$MVW` record mint
-remain the three gates between this page and a Shipped status
-(`harness-w2-maneuver-invoke-freeze`).
+## What remains before Shipped
+
+- The consumer seam published as a contract.
+- The invoke freeze: a family schema, a generated header and its drift gate
+  (`harness-w2-maneuver-invoke-freeze`).
+- A conformance kit with its own negative control, and a Lambert reference that
+  shares no code with the planner.
+- A stated parity envelope for the family.

@@ -47,6 +47,24 @@ export const pluginFamilyByName = Object.freeze({
   basilisk: PluginFamily.BASILISK,
   data_proxy: PluginFamily.DATA_PROXY,
   rf_decoder: PluginFamily.RF_DECODER,
+  dynamics: PluginFamily.DYNAMICS,
+  propulsion: PluginFamily.PROPULSION,
+  attitude: PluginFamily.ATTITUDE,
+  gnc: PluginFamily.GNC,
+  resources: PluginFamily.RESOURCES,
+  environment: PluginFamily.ENVIRONMENT,
+  signature: PluginFamily.SIGNATURE,
+  obstruction: PluginFamily.OBSTRUCTION,
+  breakup: PluginFamily.BREAKUP,
+  reentry: PluginFamily.REENTRY,
+  conjunction: PluginFamily.CONJUNCTION,
+  ew: PluginFamily.EW,
+  scheduler: PluginFamily.SCHEDULER,
+  behavior: PluginFamily.BEHAVIOR,
+  scenario: PluginFamily.SCENARIO,
+  storage: PluginFamily.STORAGE,
+  licensing: PluginFamily.LICENSING,
+  catalog: PluginFamily.CATALOG,
 });
 
 /** Every accepted family string, sorted — the vocabulary a refusal names. */
@@ -63,12 +81,14 @@ export const PluginFamilyNames = Object.freeze(
  * so this mapping is BY NAME and must stay explicit. Never convert one enum to
  * the other numerically.
  *
- * Three entries have no 1:1 SDS `pluginCategory` member and are recorded
+ * Some entries have no 1:1 SDS `pluginCategory` member and are recorded
  * honestly rather than hidden (filed in graph/tasks/sds-plugin-category-projection-gaps.md;
- * `pluginCategory` is deprecated in favor of `$CCT` `capabilityClass`):
+ * `pluginCategory` is deprecated in favor of `$CCT` `capabilityClass`, below):
  *   - ORBIT_DETERMINATION → Analysis (SDS `pluginCategory` has no OD category)
  *   - SDF, BRIDGE         → Analysis / Infrastructure (SDK-local concepts)
  *   - RF_DECODER          → Comms (`$CCT` `RF_AND_COMMUNICATIONS`)
+ *   - DYNAMICS and later  → the nearest member, `Analysis` where there is none.
+ *     SDS forbids `Basilisk` on new manifests, so DYNAMICS → Propagator.
  */
 export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.SENSOR]: "Sensor",
@@ -92,6 +112,77 @@ export const sdsPluginCategoryByFamily = Object.freeze({
   [PluginFamily.BASILISK]: "Basilisk",
   [PluginFamily.DATA_PROXY]: "DataProxy",
   [PluginFamily.RF_DECODER]: "Comms",
+  [PluginFamily.DYNAMICS]: "Propagator",
+  [PluginFamily.PROPULSION]: "Maneuver",
+  [PluginFamily.ATTITUDE]: "Analysis",
+  [PluginFamily.GNC]: "Analysis",
+  [PluginFamily.RESOURCES]: "Analysis",
+  [PluginFamily.ENVIRONMENT]: "Physics",
+  [PluginFamily.SIGNATURE]: "Sensor",
+  [PluginFamily.OBSTRUCTION]: "Sensor",
+  [PluginFamily.BREAKUP]: "Analysis",
+  [PluginFamily.REENTRY]: "Analysis",
+  [PluginFamily.CONJUNCTION]: "Analysis",
+  [PluginFamily.EW]: "EW",
+  [PluginFamily.SCHEDULER]: "Analysis",
+  [PluginFamily.BEHAVIOR]: "Analysis",
+  [PluginFamily.SCENARIO]: "Analysis",
+  [PluginFamily.STORAGE]: "Infrastructure",
+  [PluginFamily.LICENSING]: "Licensing",
+  [PluginFamily.CATALOG]: "Analysis",
+});
+
+/**
+ * SDK family → authoritative `$CCT` `capabilityClass` member name, for every
+ * family. `$CCT` (spacedatastandards.org `schema/CCT/main.fbs`) supersedes
+ * `pluginCategory` as the classification vocabulary; the first 21 entries
+ * follow the normative member mapping stated on `PLG.PRIMARY_CATEGORY`, except
+ * where the SDK family is more precise than its legacy category
+ * (ORBIT_DETERMINATION, SDF).
+ *
+ * This is the ONE class a family is shelved under. A harness family page may
+ * span more classes: see `capabilityClasses` in `./families.js`.
+ */
+export const sdsCapabilityClassByFamily = Object.freeze({
+  [PluginFamily.SENSOR]: "SENSORS_AND_COVERAGE",
+  [PluginFamily.PROPAGATOR]: "PROPAGATION",
+  [PluginFamily.RENDERER]: "VISUALIZATION_AND_RENDERING",
+  [PluginFamily.ANALYSIS]: "MISSION_DESIGN_AND_ANALYSIS",
+  [PluginFamily.DATA_SOURCE]: "DATA_SOURCES_AND_INGEST",
+  [PluginFamily.COMMS]: "RF_AND_COMMUNICATIONS",
+  [PluginFamily.SHADER]: "VISUALIZATION_AND_RENDERING",
+  [PluginFamily.SDF]: "VISUALIZATION_AND_RENDERING",
+  [PluginFamily.INFRASTRUCTURE]: "NODE_INFRASTRUCTURE",
+  [PluginFamily.FLOW]: "FLOW_AND_COMPOSITION",
+  [PluginFamily.BRIDGE]: "NODE_INFRASTRUCTURE",
+  [PluginFamily.MANEUVER]: "MANEUVER_PLANNING",
+  [PluginFamily.ORBIT_DETERMINATION]: "ORBIT_DETERMINATION",
+  [PluginFamily.FOUNDATION]: "FOUNDATION_AND_MATH",
+  [PluginFamily.PARSER]: "DATA_SOURCES_AND_INGEST",
+  [PluginFamily.VALIDATOR]: "DATA_VALIDATION_AND_QUALITY",
+  [PluginFamily.EXPORTER]: "DATA_SOURCES_AND_INGEST",
+  [PluginFamily.PUBLISHER]: "NODE_INFRASTRUCTURE",
+  [PluginFamily.BASILISK]: "PROPAGATION",
+  [PluginFamily.DATA_PROXY]: "DATA_SOURCES_AND_INGEST",
+  [PluginFamily.RF_DECODER]: "RF_AND_COMMUNICATIONS",
+  [PluginFamily.DYNAMICS]: "PROPAGATION",
+  [PluginFamily.PROPULSION]: "MANEUVER_PLANNING",
+  [PluginFamily.ATTITUDE]: "ATTITUDE_AND_POINTING",
+  [PluginFamily.GNC]: "ATTITUDE_AND_POINTING",
+  [PluginFamily.RESOURCES]: "MISSION_DESIGN_AND_ANALYSIS",
+  [PluginFamily.ENVIRONMENT]: "SPACE_ENVIRONMENT",
+  [PluginFamily.SIGNATURE]: "SENSORS_AND_COVERAGE",
+  [PluginFamily.OBSTRUCTION]: "SENSORS_AND_COVERAGE",
+  [PluginFamily.BREAKUP]: "REENTRY_AND_BREAKUP",
+  [PluginFamily.REENTRY]: "REENTRY_AND_BREAKUP",
+  [PluginFamily.CONJUNCTION]: "CONJUNCTION_ASSESSMENT",
+  [PluginFamily.EW]: "ELECTRONIC_WARFARE",
+  [PluginFamily.SCHEDULER]: "MISSION_DESIGN_AND_ANALYSIS",
+  [PluginFamily.BEHAVIOR]: "MISSION_DESIGN_AND_ANALYSIS",
+  [PluginFamily.SCENARIO]: "MISSION_DESIGN_AND_ANALYSIS",
+  [PluginFamily.STORAGE]: "DATA_STORAGE_AND_QUERY",
+  [PluginFamily.LICENSING]: "COMMERCE_AND_LICENSING",
+  [PluginFamily.CATALOG]: "CATALOG_AND_IDENTITY",
 });
 
 const PluginFamilyValues = Object.freeze(

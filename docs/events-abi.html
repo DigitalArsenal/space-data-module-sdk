@@ -44,33 +44,56 @@
 <li><a href="./conformance.html"><span>Conformance kit</span></a></li>
 <li><a href="./protect-and-sign.html"><span>Protect and sign</span></a></li>
 <li><a href="./publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="./capability-graph.html"><span>Capability graph</span></a></li>
 </ul>
-<h2>Dynamics</h2><ul>
+<h2>Motion, dynamics and control</h2><ul>
 <li><a href="./families/propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./families/maneuver.html"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./families/propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/gnc.html"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Environment and interaction</h2><ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
 <li><a href="./families/rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./families/rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
 </ul>
-<h2>Event physics</h2><ul>
+<h2>Event physics and safety</h2><ul>
 <li><a href="./families/breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
 <li><a href="./families/effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Estimation, data and logic</h2><ul>
+<h2>Estimation, analytics and catalog</h2><ul>
 <li><a href="./families/estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
-<li><a href="./families/data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
 <li><a href="./families/analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./families/data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
 <li><a href="./families/scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./families/behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./families/renderer.html"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
 <h2>Runtime contract</h2><ul>
 <li><a href="./events-abi.html" aria-current="page"><span>Event locator ABI</span></a></li>
@@ -96,7 +119,7 @@
       </nav>
       <main class="doc" id="main">
         <h1>Event locator ABI</h1>
-<p><strong>Status: EXPERIMENTAL.</strong> The schema, the generated header, the drift gate and the runner have landed and are measured. There is no conformance kit and no reference module yet, so this is not <code>Shipped</code> and a commercial module should not be sold against it. It is the <strong>event-location sub-harness of the <a href="./families/analytics.html">Analytics</a> family</strong> — not a twentieth harness family. The nineteen-family taxonomy is owner-ratified and this ABI does not amend it.</p>
+<p><strong>Status: EXPERIMENTAL.</strong> The schema, the generated header, the drift gate and the runner have landed and are measured. There is no conformance kit and no reference module yet, so this is not <code>Shipped</code> and a commercial module should not be sold against it. It is the <strong>event-location sub-harness of the <a href="./families/analytics.html">Analytics</a> family</strong>, not a harness family of its own. The taxonomy is owner-ratified and this ABI does not amend it.</p>
 <h2 id="doctrine"><a class="anchor" href="#doctrine" aria-hidden="true">#</a>Doctrine</h2>
 <p><strong>One ABI, N locators.</strong> Eclipse (umbra / penumbra / antumbra, any number of occulting bodies), station contact with masks and light time, sensor-FOV intrusion, apsides, node crossings and a propagate-to-condition stop are the SAME computation: a vector of scalar event functions <code>g_i(t)</code> whose sign changes are refined to roots. They differ only in <code>g</code>.</p>
 <p><strong>The locator supplies <code>g</code>. It supplies nothing else.</strong> The bracketing scan, the root refinement, the direction filtering, the occurrence counting, the endpoint bookkeeping and the epoch ordering live in <code>include/orbpro/orbpro_event_runner.h</code>, which every locator compiles in unchanged. &quot;Adding a new locator requires no change to the runner&quot; is therefore a structural fact and not a promise: there is no runner to change, only a <code>g</code> to write. A locator that needed the runner to change would be evidence that this ABI is wrong.</p>

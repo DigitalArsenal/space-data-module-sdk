@@ -17,6 +17,8 @@ Nearest-file wins: read this file first, then follow the most specific child
 - Root: repo scope, task routing, global contract, required verification.
 - `src/AGENTS.md`: subsystem routing inside `src/`.
 - `src/manifest/AGENTS.md`: manifest schema codecs and normalization.
+- `src/graph`: the offline capability graph behind `space-data-module graph`;
+  its contract is `docs/capability-graph.md`.
 - `src/compliance/AGENTS.md`: compliance policy and artifact validation.
 - `src/compiler/AGENTS.md`: source-to-wasm compile rules, toolchains, embedded
   manifests, and isomorphic artifact layout.
@@ -81,6 +83,9 @@ Every compliant module produced here should satisfy all of the following:
 - The compiled artifact passes `validatePluginArtifact(...)`.
 - The module exports the canonical manifest accessor symbols.
 - Declared capability IDs come from this repo's vocabulary.
+- `pluginFamily` is the member that says what the module does, from
+  `docs/harness-family-matrix.md`. `analysis` is for figures of merit, not a
+  default, and `basilisk` is deprecated in favor of `dynamics`.
 - Single-file delivery appends one `REC` trailer carrying `MBL` and any
   publication metadata after the wasm payload.
 - Same-file signing or encrypted binary delivery appends an SDS `REC` trailer
@@ -125,7 +130,8 @@ Every compliant module produced here should satisfy all of the following:
 
 ## Recommended Author Workflow
 
-1. Start from the closest example under `examples/`.
+1. Search the modules you already have with `space-data-module graph search`,
+   then start from the closest example under `examples/`.
 2. Define a manifest that round-trips and validates.
 3. Compile through `compileModuleFromSource(...)` or
    `npx space-data-module compile ...`.

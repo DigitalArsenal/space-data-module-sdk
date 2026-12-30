@@ -14,6 +14,17 @@ export * from "./invoke/index.js";
 export * from "./testing/index.js";
 export * from "./deployment/index.js";
 export * from "./app/index.js";
+export {
+  auditCoverage,
+  buildCapabilityGraph,
+  composeModules,
+  explainNode,
+  findImpact,
+  findSchemaConsumers,
+  findSchemaPath,
+  findSchemaProducers,
+  searchGraph,
+} from "./graph/capabilityGraph.js";
 export { FLOW_INVALID_INDEX, createFlowRuntimeHost } from "./flow/flowRuntimeHost.js";
 export { createIsomorphicFlowRuntimeHost } from "./flow/isomorphicFlowHost.js";
 export {

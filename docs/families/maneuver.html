@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="../assets/sdn-chrome/sdn-chrome.css" />
     <script src="../assets/sdn-chrome/sdn-chrome.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Status: EXPERIMENTAL. A real maneuver module ships and a consumer-side seam" />
+    <meta name="description" content="Status: EXPERIMENTAL. Maneuver modules ship, the reference planner speaks one" />
     <title>Maneuver — Space Data Module SDK</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'><defs><linearGradient id='t' gradientUnits='userSpaceOnUse' x1='16' y1='29' x2='16' y2='3'><stop offset='0' stop-color='%23f5a524' stop-opacity='0'/><stop offset='.55' stop-color='%23f5a524' stop-opacity='.55'/><stop offset='1' stop-color='%23f5a524'/></linearGradient></defs><circle cx='16' cy='16' r='13' stroke='%23f5f5f7' stroke-width='1.6' opacity='.3'/><path d='M16 29A13 13 0 0 1 16 3' stroke='url(%23t)' stroke-width='2.2' stroke-linecap='round'/><path d='M16 10.2L10.4 20.1H21.6Z' stroke='%23f5f5f7' stroke-width='1.6' stroke-linejoin='round'/><circle cx='16' cy='10.2' r='2.6' fill='%23f5f5f7'/><circle cx='10.4' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='21.6' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='16' cy='3' r='2.5' fill='%23f5a524'/></svg>" />
     <link rel="stylesheet" href="../styles.css" />
@@ -44,33 +44,56 @@
 <li><a href="../conformance.html"><span>Conformance kit</span></a></li>
 <li><a href="../protect-and-sign.html"><span>Protect and sign</span></a></li>
 <li><a href="../publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="../capability-graph.html"><span>Capability graph</span></a></li>
 </ul>
-<h2>Dynamics</h2><ul>
+<h2>Motion, dynamics and control</h2><ul>
 <li><a href="./propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./maneuver.html" aria-current="page"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./gnc.html"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Environment and interaction</h2><ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
 <li><a href="./rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
 </ul>
-<h2>Event physics</h2><ul>
+<h2>Event physics and safety</h2><ul>
 <li><a href="./breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
 <li><a href="./effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Estimation, data and logic</h2><ul>
+<h2>Estimation, analytics and catalog</h2><ul>
 <li><a href="./estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
-<li><a href="./data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
 <li><a href="./analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
 <li><a href="./scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./renderer.html"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
 <h2>Runtime contract</h2><ul>
 <li><a href="../events-abi.html"><span>Event locator ABI</span></a></li>
@@ -95,41 +118,53 @@
 </ul>
       </nav>
       <main class="doc" id="main">
-      <p class="breadcrumb"><a href="../index.html">Module types</a> / Dynamics</p>
+      <p class="breadcrumb"><a href="../index.html">Module types</a> / Motion, dynamics and control</p>
         <h1>Maneuver</h1>
-      <p class="doc-meta"><span class="pill pill-experimental">experimental</span><span>Experimental. The shape exists in wave-2 form and is expected to change. Do not ship a commercial module against it yet.</span></p>
-<p><strong>Status: EXPERIMENTAL.</strong> A real maneuver module ships and a consumer-side seam is frozen, but the WASM invoke surface itself is not frozen and carries known defects. Do not ship a commercial module against this family yet. Everything below describes what exists, and names precisely what does not.</p>
+      <p class="doc-meta"><span class="pill pill-experimental">experimental</span><span>Experimental. Real code exists and its shape is expected to change. Do not ship a commercial module against it yet.</span></p>
+      <p class="doc-meta"><span><code>pluginFamily: &quot;maneuver&quot;</code> (11) &middot; <code>$CCT</code> <code>MANEUVER_PLANNING</code> &middot; legacy <code>$PLG</code> <code>Maneuver</code></span></p>
+<p><strong>Status: EXPERIMENTAL.</strong> Maneuver modules ship, the reference planner speaks one typed record, <code>$MPL</code>, in and out, and a consumer-side seam is frozen. The invoke surface is still not a ratified family ABI: there is no family header and no conformance kit. Do not ship a commercial module against this family yet. Everything below describes what exists, and names precisely what does not.</p>
 <h2 id="doctrine"><a class="anchor" href="#doctrine" aria-hidden="true">#</a>Doctrine</h2>
 <p>A maneuver module answers one question: given a chaser state, an optional target state, and a maneuver intent, what burns achieve it and what does the resulting trajectory look like? It computes; it does not render, and it does not decide when a burn happens — that belongs to the scheduler and behavior families.</p>
 <p>The family's defining discipline is that a computed maneuver is answered by the module or not at all. The consuming seam never falls back to arithmetic in JavaScript when the module declines; it returns an empty plan and a diagnostic. This is what makes a third-party maneuver module a real substitution rather than a decoration on a built-in solver.</p>
 <h2 id="capability"><a class="anchor" href="#capability" aria-hidden="true">#</a>Capability</h2>
 <p>A maneuver module may read the states it is given, compute impulsive or finite burns, and return a plan. It may not mutate scene state, may not fetch data, and may not schedule itself.</p>
 <p>The conformance model pinned by the shipped seam is deliberately narrow: two-body point-mass Earth with impulsive burns, <code>mu = 3.986004418e14 m^3 s^-2</code> and <code>Re = 6378137 m</code>. A module offering higher fidelity is welcome, but it must answer these vectors within the seam's tolerance to be a drop-in.</p>
+<h2 id="what-exists-today"><a class="anchor" href="#what-exists-today" aria-hidden="true">#</a>What exists today</h2>
+<p>Modules in the first-party <code>space-data-network-modules</code> repository:</p>
+<div class="table-wrap"><table><thead><tr><th>Module</th><th>What it computes</th><th>Records in and out</th><th>Declares</th></tr></thead><tbody><tr><td><code>analysis/maneuver</code></td><td>The planner this page describes: transfers, Lambert, phasing, relative motion, rendezvous, collision avoidance, propellant, and the life a burn costs</td><td><code>$MPL</code> to <code>$MPL</code>; <code>$MLC</code></td><td><code>maneuver</code></td></tr><tr><td><code>analysis/targeting</code></td><td>Burns solved to meet a target, and single-impulse transfers</td><td><code>$OMM</code>, <code>$SLP</code> to <code>$MNV</code>, <code>$OEM</code></td><td><code>maneuver</code></td></tr><tr><td><code>maneuver/star-search</code></td><td>Multi-leg trajectory search</td><td><code>$OEM</code>, <code>$SLP</code> to <code>$PSS</code></td><td><code>maneuver</code></td></tr><tr><td><code>analysis/lambert-izzo</code></td><td>Izzo's Lambert solver, and grids of it</td><td><code>$LMS</code> to <code>$LMO</code></td><td><code>analysis</code></td></tr><tr><td><code>analysis/mission-maneuvers</code></td><td>Station keeping, momentum unloading, B-plane targeting, deep-space legs, disposal</td><td><code>$OPM</code> to <code>$MNV</code>, <code>$OEM</code></td><td><code>analysis</code></td></tr><tr><td><code>analysis/optimal-control</code></td><td>Trajectories by optimal control</td><td><code>$PCE</code> to <code>$MNV</code>, <code>$OEM</code></td><td><code>analysis</code></td></tr><tr><td><code>analysis/rpo-control</code></td><td>Guidance for proximity operations, on the maneuver work record</td><td><code>$MVW</code> to <code>$MVW</code></td><td><code>analysis</code></td></tr></tbody></table></div>
+<p>A new module of this kind declares <code>&quot;pluginFamily&quot;: &quot;maneuver&quot;</code>.</p>
 <h2 id="import-and-export-set"><a class="anchor" href="#import-and-export-set" aria-hidden="true">#</a>Import and export set</h2>
-<p><strong>Not frozen.</strong> The shipped module uses the SDK's generic command invoke surface rather than a family-specific export set. A module declares <code>invoke surface: command</code> in its manifest and receives a JSON command envelope:</p>
-<div class="codeblock"><div class="codeblock-head">json</div><pre><code>{ &quot;operation&quot;: &quot;&lt;name&gt;&quot;, &quot;params&quot;: { } }</code></pre></div>
-<p>Structured JSON comes back, with an <code>errorCode</code> on every failure path. The manifest of the shipped module declares <code>acceptsAnyFlatbuffer: true</code>, justified as a foreign-wire-format wildcard port — that wildcard is exactly the thing a frozen ABI is supposed to remove.</p>
-<p>There is no <code>orbpro_maneuver_abi.h</code>. There is no maneuver <code>.fbs</code> message ABI. The freeze of this surface is open work under the graph task <code>harness-w2-maneuver-invoke-freeze</code>.</p>
+<p><strong>Not frozen.</strong> The planner has no family-specific exports. It uses the SDK's generic invoke envelope, with typed ports:</p>
+<div class="table-wrap"><table><thead><tr><th>Method</th><th>Input ports</th><th>Output port</th></tr></thead><tbody><tr><td><code>plan</code></td><td><code>$MPL</code> with <code>PROBLEM</code> and the matching part of <code>REQUEST</code> filled in</td><td>The same <code>$MPL</code>, answered</td></tr><tr><td><code>life_cost</code></td><td><code>$MLC</code>, the answered <code>$MPL</code>, and optional <code>$REM</code> and <code>$PPS</code></td><td><code>$MLC</code></td></tr><tr><td><code>decay_inputs</code></td><td><code>$MLC</code>, <code>$MPL</code>, <code>$OMM</code></td><td><code>$MPL</code>, <code>$OMM</code></td></tr></tbody></table></div>
+<p>Earlier releases took a JSON command envelope on a port that accepted any FlatBuffer. Both are gone.</p>
+<p>There is no <code>orbpro_maneuver_abi.h</code>. The freeze of this surface is open work under the graph task <code>harness-w2-maneuver-invoke-freeze</code>.</p>
 <h2 id="wire-layout"><a class="anchor" href="#wire-layout" aria-hidden="true">#</a>Wire layout</h2>
-<p><strong>Not specified.</strong> The command envelope is JSON, not a byte-exact struct. The typed FlatBuffer runtime wire — delta-v nodes with a mandatory frame and named basis, signed doubles in metres per second, epoch-or-anchor timing — is designed but unminted; the SDS <code>$MVW</code> maneuver-plan record does not exist. Tracked by <code>harness-w3-maneuver-plan-record-mvw</code>.</p>
-<p>Until that lands, treat the JSON envelope as an implementation detail that will be replaced, not as a contract.</p>
+<p><strong>Typed, but not a generated family ABI.</strong> The records are canonical Space Data Standards FlatBuffers:</p>
+<ul>
+<li><code>$MPL</code>, the maneuver plan: the problem, the request, the status, the burns, the arcs, the totals, the options weighed and the sampled trajectory.</li>
+<li><code>$MNV</code>, one maneuver as an event.</li>
+<li><code>$MVW</code>, the working record of closed-loop guidance.</li>
+</ul>
+<p>What is missing is what the propagator family has: a layout with size and offset locks for bulk calls, and the drift gate behind it.</p>
 <h2 id="units-and-frames"><a class="anchor" href="#units-and-frames" aria-hidden="true">#</a>Units and frames</h2>
-<p>SI end-to-end at the frozen consumer seam: metres, metres per second, seconds, radians. Frames must be named explicitly on every delta-v, and the reference module now does so unconditionally: every response carrying a delta-v emits a <code>frame</code> key, and there is no default to fall back on.</p>
+<p>On the wire, the units of <code>$MPL</code>: kilometres, kilometres per second, seconds, degrees. At the frozen consumer seam, SI: metres, metres per second, seconds, radians. The planner computes in SI and converts once, at its boundary.</p>
+<p>Frames must be named explicitly on every delta-v. In <code>$MPL</code> a burn states its <code>AXES</code> (<code>RIC</code>, <code>VNC</code>, <code>Inertial</code>); <code>Unspecified</code> means not stated, and is not a default to fall back on.</p>
 <h3 id="the-canonical-ric-triad"><a class="anchor" href="#the-canonical-ric-triad" aria-hidden="true">#</a>The canonical RIC triad</h3>
 <p>R = unit(r)      C = unit(r x v)      I = C x R</p>
 <p>Built from the <strong>inertial</strong> state — never an Earth-fixed one — with components ordered <code>[radial, in-track, cross-track]</code>, SI metres per second, signed.</p>
 <p>This is the ONE convention the family names. It is what <code>space-data-network-modules/analysis/maneuver/src/cpp/src/rendezvous.cpp</code> implements (<code>lvlhBasis()</code>) and what the engine's <code>OrbPro/packages/engine/Source/DataSources/ManeuverFrames.js</code> calls <code>ManeuverFrame.RIC</code>; those two already agreed, and this page is where the agreement is written down. A consuming seam MUST NOT infer the triad from a key spelling, and a producing module MUST NOT rely on a consumer's alias tolerance: alias key sets that exist on the consumer side are legacy tolerance, never a producer contract.</p>
-<p>Lambert-family operations are the one place a different frame is correct: their velocities are stated in the same inertial frame as the <code>r1</code> / <code>r2</code> they were given, so they declare <code>frame: &quot;ECI&quot;</code> rather than <code>RIC</code>. Declared, not assumed — that distinction is the whole point.</p>
-<p>The reference module also exposes the rotation itself, so a consumer never has to re-derive a triad: <code>transformDeltaV</code> takes <code>{position, velocity, deltaV, from: &quot;RIC&quot; | &quot;ECI&quot;}</code> and returns the rotated vector, the resulting frame name, and the basis. An unrecognised <code>from</code> is an <code>invalid-parameter</code> refusal; a purely radial state, which has no orbit normal and therefore no RIC frame, is <code>singular-configuration</code>.</p>
+<p>Lambert-family operations are the one place a different frame is correct: their velocities are stated in the same inertial frame as the <code>r1</code> / <code>r2</code> they were given, so they state inertial axes rather than <code>RIC</code>. Stated, not assumed — that distinction is the whole point.</p>
+<p>The reference module also exposes the rotation itself, so a consumer never has to re-derive a triad: an <code>$MPL</code> whose <code>PROBLEM</code> is <code>DeltaVTransform</code> returns the delta-v rotated between RIC and inertial axes. A purely radial state has no orbit normal and therefore no RIC frame, and is refused.</p>
 <p>Historically this was the family's worst defect: no frame was declared and none was applied — r/t/n components were written onto x/y/z raw while three distinct RTN triads were live across the stack (D1 in <code>graph/findings/official-harness-shapes.md</code>).</p>
 <h2 id="sentinels"><a class="anchor" href="#sentinels" aria-hidden="true">#</a>Sentinels</h2>
-<p>An unanswerable card returns an empty plan plus a diagnostic — never a zero burn, and never a silently substituted approximation. A zero-length plan is a refusal, not a no-op maneuver.</p>
+<p>In <code>$MPL</code>, <code>STATUS</code> says what happened: <code>Solved</code>, or one of <code>NoSolution</code>, <code>Infeasible</code>, <code>SingularGeometry</code>, <code>InvalidRequest</code> and <code>Failed</code>. A total of 0 for propellant means not computed.</p>
+<p>At the consumer seam an unanswerable card returns an empty plan plus a diagnostic — never a zero burn, and never a silently substituted approximation. A zero-length plan is a refusal, not a no-op maneuver.</p>
 <h2 id="identity"><a class="anchor" href="#identity" aria-hidden="true">#</a>Identity</h2>
-<p>States are passed by value into the call. There is no persistent entity handle in this family today; a plan is addressed by the card kind and the seed it was produced from.</p>
+<p>States are passed by value into the call. There is no persistent entity handle in this family today. An <code>$MPL</code> carries an <code>ID</code>, the object, and the target object for relative problems; at the consumer seam a plan is addressed by the card kind and the seed it was produced from.</p>
 <h2 id="threading"><a class="anchor" href="#threading" aria-hidden="true">#</a>Threading</h2>
-<p><code>wasm32-wasip1-threads</code>, as for every family. The shipped module declares runtime targets browser, wasi and wasmedge. No batch or shard-write discipline is defined for this family yet, because no batch call exists.</p>
+<p><code>wasm32-wasip1-threads</code>, as for every family. The shipped planner declares the <code>wasi-sequential</code> thread model, because one call solves one request, and runtime targets browser, wasi and wasmedge. No batch or shard-write discipline is defined for this family yet, because no batch call exists.</p>
 <h2 id="error-codes"><a class="anchor" href="#error-codes" aria-hidden="true">#</a>Error codes</h2>
-<p><strong>Not frozen.</strong> The envelope returns an <code>errorCode</code> on failure paths, but the named code set is not ratified, and an audit found a dead error path in the shipped implementation. Do not depend on specific numeric values.</p>
+<p><strong>Not frozen.</strong> A refusal carries <code>STATUS</code>, a stable text <code>ERROR_CODE</code> such as <code>invalid-parameter</code> or <code>no-solution</code>, and a message. The set of codes is the planner's own and is not ratified for the family. Do not depend on the numeric status of the call.</p>
 <h2 id="lifetime"><a class="anchor" href="#lifetime" aria-hidden="true">#</a>Lifetime</h2>
 <p>Command-surface modules are instantiated, invoked, and torn down by the host. Nothing in this family holds cross-call state today.</p>
 <h2 id="parity-envelope"><a class="anchor" href="#parity-envelope" aria-hidden="true">#</a>Parity envelope</h2>
@@ -141,20 +176,26 @@ reconcile(plan, simT): { liveElements, firedJobs }</code></pre></div>
 <p>Card kinds: <code>pro</code>, <code>radial</code>, <code>normal</code>, <code>cislunar</code>, <code>custom</code>, <code>hohmann</code>, <code>hohplane</code>, <code>biel</code>, <code>lambert</code>, <code>phasing</code>, <code>rendezvous</code>.</p>
 <p>The computed cards — <code>hohmann</code>, <code>hohplane</code>, <code>biel</code>, <code>phasing</code>, <code>lambert</code> — are answered by the module or not at all. The node-seed cards — <code>pro</code>, <code>radial</code>, <code>normal</code>, <code>custom</code> — have no module operation and are seeded directly.</p>
 <h2 id="guest-c-example"><a class="anchor" href="#guest-c-example" aria-hidden="true">#</a>Guest C++ example</h2>
-<p>There is no reference maneuver module in this SDK to derive a canonical example from, and publishing an invented one against an unfrozen surface would be worse than publishing none. Build against the <a href="./propagator.html">propagator guest example</a> for the module skeleton, threading model and teardown discipline, and treat the maneuver computation itself as command-envelope handling until the invoke freeze lands.</p>
-<h2 id="known-defects-stated-plainly"><a class="anchor" href="#known-defects-stated-plainly" aria-hidden="true">#</a>Known defects, stated plainly</h2>
+<p>There is no reference maneuver module in this SDK to derive a canonical example from, and publishing an invented one against an unfrozen surface would be worse than publishing none. Build against the <a href="./propagator.html">propagator guest example</a> for the module skeleton, threading model and teardown discipline, and read and write <code>$MPL</code> on the ports until the invoke freeze lands.</p>
+<h2 id="known-defects-and-gaps-stated-plainly"><a class="anchor" href="#known-defects-and-gaps-stated-plainly" aria-hidden="true">#</a>Known defects and gaps, stated plainly</h2>
 <p>The three defects that held this surface unfrozen are <strong>closed</strong> as of <code>maneuver-planner</code> 0.5.0 (<code>gmat-01-defect-burn-down</code>). Each is recorded here with what closed it and what proves it, because &quot;we fixed it&quot; without an assertion is how they came back the first time:</p>
 <ul>
 <li>~~A dead error path that cannot be reached.~~ <strong>Closed.</strong> Every refusal is a structured result carrying an <code>errorCode</code> and a message; <code>tests/error_path.test.mjs</code> drives malformed, hostile and impossible inputs and distinguishes &quot;returned a refusal&quot; from &quot;trapped&quot; — a helper that throws on a non-zero status cannot tell those apart, which is why that file invokes raw bytes.</li>
 <li>~~Delta-v scalars that lose their sign.~~ <strong>Closed.</strong> Single-axis scalars are signed and equal the in-track component of their RIC array. <code>totalDeltaV</code> stays a magnitude because it is the propellant budget, and <code>combinedManeuver</code>'s <code>dv2</code> stays a magnitude because it is the norm of a two-component burn. The negative control is a GEO-to-LEO descent whose burns both brake; under 0.4.0 it was numerically indistinguishable from the ascent.</li>
 <li>~~Lambert solutions that report a converged flag which is not true.~~ <strong>Closed.</strong> <code>converged</code> is a measured residual against a stated budget, not a literal; the root is bracketed and found by Newton safeguarded with bisection, so &quot;no solution&quot; is a reportable answer. A 72-geometry LEO sweep re-propagates every claimed departure velocity and measures the arrival miss, on browser and WasmEdge alike.</li>
 </ul>
-<p>Two gaps remain open and are NOT closed by the above:</p>
+<p>Two gaps named here before have closed since:</p>
 <ul>
-<li><strong>No independent-solver cross-check runs yet.</strong> The intended reference, <code>space-data-network-modules/analysis/lambert-izzo</code> (Izzo's revisited algorithm, Householder), exits with WASI code 1 on every <code>solve_lambert</code> invoke — that package ships manifest tests only and has never had a functional invoke test. The cross-check is written and armed in <code>analysis/maneuver/tests/lambert_izzo_crosscheck.test.mjs</code>; it SKIPS with that diagnosis rather than voting, and turns on by itself once the reference artifact answers.</li>
-<li><strong>The <code>$MVW</code> record is not minted</strong>, so delta-v still travels as the reviewed JSON envelope rather than a typed wire.</li>
+<li>~~No independent-solver cross-check runs.~~ <strong>Closed, with a limit.</strong> <code>analysis/lambert-izzo</code> now answers, and <code>analysis/maneuver/tests/lambert_izzo_crosscheck.test.mjs</code> compares the two on browser and WasmEdge. The planner has since taken over that package's solver kernel, so the comparison proves that both public surfaces give the same trajectory. It is not a second, independent solver.</li>
+<li>~~The delta-v travels as a JSON envelope.~~ <strong>Closed.</strong> <code>$MPL</code> and <code>$MVW</code> are published standards, and the planner speaks <code>$MPL</code>.</li>
 </ul>
-<p>The seam contract publication, the invoke freeze, and the <code>$MVW</code> record mint remain the three gates between this page and a Shipped status (<code>harness-w2-maneuver-invoke-freeze</code>).</p>
+<h2 id="what-remains-before-shipped"><a class="anchor" href="#what-remains-before-shipped" aria-hidden="true">#</a>What remains before Shipped</h2>
+<ul>
+<li>The consumer seam published as a contract.</li>
+<li>The invoke freeze: a family schema, a generated header and its drift gate (<code>harness-w2-maneuver-invoke-freeze</code>).</li>
+<li>A conformance kit with its own negative control, and a Lambert reference that shares no code with the planner.</li>
+<li>A stated parity envelope for the family.</li>
+</ul>
       <section class="playground" id="playground-slot" data-family="maneuver" data-playground="pending" aria-labelledby="playground-title">
         <h2 id="playground-title">Playground</h2>
         <p>
@@ -172,6 +213,7 @@ reconcile(plan, simT): { liveElements, firedJobs }</code></pre></div>
       </main>
 <nav class="rail" aria-label="On this page"><h2>On this page</h2><ul><li><a class="depth-2" href="#doctrine">Doctrine</a></li>
 <li><a class="depth-2" href="#capability">Capability</a></li>
+<li><a class="depth-2" href="#what-exists-today">What exists today</a></li>
 <li><a class="depth-2" href="#import-and-export-set">Import and export set</a></li>
 <li><a class="depth-2" href="#wire-layout">Wire layout</a></li>
 <li><a class="depth-2" href="#units-and-frames">Units and frames</a></li>
@@ -184,7 +226,8 @@ reconcile(plan, simT): { liveElements, firedJobs }</code></pre></div>
 <li><a class="depth-2" href="#parity-envelope">Parity envelope</a></li>
 <li><a class="depth-2" href="#consumer-seam">Consumer seam</a></li>
 <li><a class="depth-2" href="#guest-c-example">Guest C++ example</a></li>
-<li><a class="depth-2" href="#known-defects-stated-plainly">Known defects, stated plainly</a></li></ul></nav>
+<li><a class="depth-2" href="#known-defects-and-gaps-stated-plainly">Known defects and gaps, stated plainly</a></li>
+<li><a class="depth-2" href="#what-remains-before-shipped">What remains before Shipped</a></li></ul></nav>
     </div>
     <section id="stack" data-sdn-stack="module-sdk"></section>
     <footer class="sdn-footer">

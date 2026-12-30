@@ -44,33 +44,56 @@
 <li><a href="../conformance.html"><span>Conformance kit</span></a></li>
 <li><a href="../protect-and-sign.html"><span>Protect and sign</span></a></li>
 <li><a href="../publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="../capability-graph.html"><span>Capability graph</span></a></li>
 </ul>
-<h2>Dynamics</h2><ul>
+<h2>Motion, dynamics and control</h2><ul>
 <li><a href="./propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./maneuver.html"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./gnc.html" aria-current="page"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Environment and interaction</h2><ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
 <li><a href="./rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
 </ul>
-<h2>Event physics</h2><ul>
+<h2>Event physics and safety</h2><ul>
 <li><a href="./breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
 <li><a href="./effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Estimation, data and logic</h2><ul>
+<h2>Estimation, analytics and catalog</h2><ul>
 <li><a href="./estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
-<li><a href="./data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
 <li><a href="./analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
 <li><a href="./scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./renderer.html"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
 <h2>Runtime contract</h2><ul>
 <li><a href="../events-abi.html"><span>Event locator ABI</span></a></li>
@@ -95,15 +118,21 @@
 </ul>
       </nav>
       <main class="doc" id="main">
-      <p class="breadcrumb"><a href="../index.html">Module types</a> / Dynamics</p>
+      <p class="breadcrumb"><a href="../index.html">Module types</a> / Motion, dynamics and control</p>
         <h1>GNC</h1>
-      <p class="doc-meta"><span class="pill pill-planned">planned</span><span>Planned. This family is a ratified entry in the harness-family taxonomy; its individual shape has not been ratified and nothing is implemented.</span></p>
-<p><strong>Status: PLANNED.</strong> This family is a ratified entry in the harness-family taxonomy. Its individual shape has not been ratified, and nothing is implemented. This page states scope and status; it is not a contract, and it does not imply parity with the Designed tier.</p>
+      <p class="doc-meta"><span class="pill pill-planned">planned</span><span>Planned. The family is in the taxonomy and its ABI has not been ratified. Modules of this kind ship through the generic invoke envelope; this page lists them.</span></p>
+      <p class="doc-meta"><span><code>pluginFamily: &quot;gnc&quot;</code> (24) &middot; <code>$CCT</code> <code>ATTITUDE_AND_POINTING</code> &middot; legacy <code>$PLG</code> <code>Analysis</code></span></p>
+<p><strong>Status: PLANNED.</strong> This family is a ratified entry in the harness-family taxonomy. Its own ABI has not been ratified: there is no <code>.fbs</code> source, generated header or conformance kit for it. Modules that do this work ship today through the generic invoke envelope, and this page lists them. It states scope and status; it is not a contract, and it does not imply parity with the Designed tier.</p>
 <h2 id="scope"><a class="anchor" href="#scope" aria-hidden="true">#</a>Scope</h2>
 <p>Closed-loop guidance, navigation and control. A GNC module observes estimated state, decides what the vehicle should do, and commands the maneuver and attitude families. It is the only family in the dynamics group that is allowed to be stateful across a scenario timeline, because a controller without memory is not a controller.</p>
 <h2 id="what-exists-today"><a class="anchor" href="#what-exists-today" aria-hidden="true">#</a>What exists today</h2>
-<p>Nothing. No schema, no header, no module, no open design task.</p>
-<p>GNC is the family most likely to need a scheduler and behavior contract to exist first, since a control loop is defined as much by when it runs as by what it computes.</p>
+<p>Modules in the first-party <code>space-data-network-modules</code> repository:</p>
+<div class="table-wrap"><table><thead><tr><th>Module</th><th>What it computes</th><th>Records in and out</th></tr></thead><tbody><tr><td><code>gnc/adcs-controllers</code></td><td>A closed attitude loop in six degrees of freedom, with guidance reference, control law and safety gates. Each step returns a checkpoint to continue from</td><td><code>$GNC</code>, <code>$PCF</code>, <code>$PNL</code> to <code>$GNC</code></td></tr><tr><td><code>gnc/mission-executive</code></td><td>The onboard mode machine: priorities, safety gates, command phases</td><td><code>$GNC</code> to <code>$GNC</code></td></tr><tr><td><code>gnc/plan-reader</code></td><td>A signed burn plan, checked and then read into commands. It is a <a href="./validator.html">validator</a></td><td><code>$PNM</code>, <code>$REC</code> to <code>$MNV</code>, <code>$GNC</code></td></tr><tr><td><code>analysis/rpo-control</code></td><td>Closed-loop control for rendezvous and proximity operations</td><td><code>$MVW</code>, <code>$OCM</code> to <code>$MVW</code>, <code>$OEM</code></td></tr><tr><td><code>basilisk/runtime</code></td><td>Basilisk's flight software and dynamics stepped together</td><td><code>$GNC</code>, <code>$ACU</code> to <code>$GNC</code>, <code>$ACU</code></td></tr><tr><td><code>analysis/estimation</code>, method <code>run_relative_navigation</code></td><td>Relative navigation filters</td><td><code>$EST</code> to <code>$EST</code></td></tr></tbody></table></div>
+<p>New modules declare <code>&quot;pluginFamily&quot;: &quot;gnc&quot;</code> (SDK 0.30.0 or later). The modules above were built before it existed and declare <code>analysis</code>, <code>basilisk</code> or <code>validator</code>.</p>
+<p>The modules that step a loop carry their state in the record: a step takes a checkpoint and returns the next one, so a run can stop and continue later from the same bytes. A family contract should keep that.</p>
+<h3 id="camera-images-in-the-loop-oel-v190"><a class="anchor" href="#camera-images-in-the-loop-oel-v190" aria-hidden="true">#</a>Camera images in the loop: OEL v1.9.0</h3>
+<p>Orbital Engineering Lab (OEL) v1.9.0 returns camera images, each with its time, to flight software, and can replay them.</p>
+<div class="table-wrap"><table><thead><tr><th>OEL v1.9.0</th><th>Here</th></tr></thead><tbody><tr><td>Navigation from images, evaluated</td><td>Ships: <code>evaluate_small_body_autonav</code> in <code>analysis/small-body-mission</code> works out how well a spacecraft knows its place from its own pictures of an asteroid</td></tr><tr><td>Images of a scene</td><td>Ship: <code>analysis/simulated-imagery</code> and <code>analysis/eoir-radiometry</code> compute the picture a camera would take</td></tr><tr><td>Rendered images returned to a control loop with their time, and replayed</td><td>Tracked in stack #1372 and #2964. Not shipped: no control-loop method takes an image</td></tr></tbody></table></div>
 <h2 id="what-ratification-requires"><a class="anchor" href="#what-ratification-requires" aria-hidden="true">#</a>What ratification requires</h2>
 <p>A family reaches Designed when an ABI has been drafted against a real consumer, and Shipped only when all of the following exist:</p>
 <ul>
@@ -114,7 +143,7 @@
 <li>A stated tri-runtime parity envelope.</li>
 <li>Exactly one generic consumer port.</li>
 </ul>
-<p>Until then, do not build against this family. If your work falls in this scope and cannot wait, build a records-in, records-out module through the <a href="../byo-wasm-quickstart.html">BYO-wasm quickstart</a> — that path needs no harness and is available now — and expect to migrate to the family ABI when it is ratified.</p>
+<p>Until then there is no family ABI to build against. Build a records-in, records-out module through the <a href="../byo-wasm-quickstart.html">BYO-wasm quickstart</a>, as the modules above do, declare <code>&quot;pluginFamily&quot;: &quot;gnc&quot;</code>, and expect to migrate to the family ABI when it is ratified.</p>
       <section class="playground" id="playground-slot" data-family="gnc" data-playground="pending" aria-labelledby="playground-title">
         <h2 id="playground-title">Playground</h2>
         <p>
@@ -132,6 +161,7 @@
       </main>
 <nav class="rail" aria-label="On this page"><h2>On this page</h2><ul><li><a class="depth-2" href="#scope">Scope</a></li>
 <li><a class="depth-2" href="#what-exists-today">What exists today</a></li>
+<li><a class="depth-3" href="#camera-images-in-the-loop-oel-v190">Camera images in the loop: OEL v1.9.0</a></li>
 <li><a class="depth-2" href="#what-ratification-requires">What ratification requires</a></li></ul></nav>
     </div>
     <section id="stack" data-sdn-stack="module-sdk"></section>

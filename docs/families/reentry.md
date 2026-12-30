@@ -1,9 +1,11 @@
 # Reentry
 
 **Status: PLANNED.** This family is a ratified entry in the harness-family
-taxonomy. Its individual shape has not been ratified, and nothing is
-implemented. This page states scope and status; it is not a contract, and it
-does not imply parity with the Designed tier.
+taxonomy. Its own ABI has not been ratified: there is no `.fbs` source, generated
+header or conformance kit for it. Modules that do this work ship today through
+the generic invoke envelope, and this page lists them. It states scope and
+status; it is not a contract, and it does not imply parity with the Designed
+tier.
 
 ## Scope
 
@@ -11,9 +13,22 @@ Atmospheric reentry: the descent corridor, aerothermal heating, ablation and dem
 
 ## What exists today
 
-No physics-kernel harness. An open, low-priority task describes a reentry dynamics module covering corridor, heating and footprint with visualization, blocked behind SDK prerequisites. A closed reentry-related package exists but it is a data-source provider, not a physics kernel — it brings data in, it does not model descent.
+Modules in the first-party `space-data-network-modules` repository:
 
-Reentry depends on the environment family for atmospheric density and on a signature or materials contract for demise modelling, neither of which exists.
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `analysis/reentry` | The descent from orbit to the ground: deorbit burns, ballistic, lifting and winged returns, heating and peak load, breakup fragments on their way down, a deployable heat shield, and predicted decay for one object or a catalog | `$RDM`, `$MPL`, `$OMM` to `$REM`, `$MPL`, `$RDM` |
+| `analysis/reentry`, method `fly_footprint` | Where the pieces of a deorbit land, from repeated flights with stated errors | `$MPL` to `$MPL`, `$REM` |
+| `analysis/edl-parachute-recovery` | Capsule entry, stagnation heating, parachute stages, and powered lunar descent | `MCFG` to `$OEM`, `$PCE` |
+| `data-proxy/eusst-reentry`, `data-proxy/spacetrack-tip` | Published reentry predictions, passed through. They bring data in and model nothing | to `$RDM` |
+
+The two analysis modules were built before `"pluginFamily": "reentry"` existed
+(SDK 0.30.0) and declare `analysis` until their repository releases them again.
+The two proxies stay `data_proxy`.
+
+What does not exist is the demise side of a family contract: a shared materials
+record, and a stated way to take the atmosphere from the
+[environment](environment.html) family rather than carry one inside the module.
 
 ## What ratification requires
 
@@ -29,8 +44,7 @@ and Shipped only when all of the following exist:
 - A stated tri-runtime parity envelope.
 - Exactly one generic consumer port.
 
-Until then, do not build against this family. If your work falls in this scope
-and cannot wait, build a records-in, records-out module through the
-[BYO-wasm quickstart](../byo-wasm-quickstart.html) — that path needs no harness
-and is available now — and expect to migrate to the family ABI when it is
-ratified.
+Until then there is no family ABI to build against. Build a records-in,
+records-out module through the [BYO-wasm quickstart](../byo-wasm-quickstart.html),
+as the modules above do, declare `"pluginFamily": "reentry"`, and expect to migrate to the family ABI
+when it is ratified.

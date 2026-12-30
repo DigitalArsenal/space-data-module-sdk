@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../assets/sdn-chrome/sdn-chrome.css" />
+    <script src="../assets/sdn-chrome/sdn-chrome.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Status: EXPERIMENTAL. The GPU module ABI is written, its C header and a" />
+    <title>Renderer — Space Data Module SDK</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'><defs><linearGradient id='t' gradientUnits='userSpaceOnUse' x1='16' y1='29' x2='16' y2='3'><stop offset='0' stop-color='%23f5a524' stop-opacity='0'/><stop offset='.55' stop-color='%23f5a524' stop-opacity='.55'/><stop offset='1' stop-color='%23f5a524'/></linearGradient></defs><circle cx='16' cy='16' r='13' stroke='%23f5f5f7' stroke-width='1.6' opacity='.3'/><path d='M16 29A13 13 0 0 1 16 3' stroke='url(%23t)' stroke-width='2.2' stroke-linecap='round'/><path d='M16 10.2L10.4 20.1H21.6Z' stroke='%23f5f5f7' stroke-width='1.6' stroke-linejoin='round'/><circle cx='16' cy='10.2' r='2.6' fill='%23f5f5f7'/><circle cx='10.4' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='21.6' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='16' cy='3' r='2.5' fill='%23f5a524'/></svg>" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script src="../assembly.js" defer></script>
+    <script src="../assets/ai-credits/ai-credits.js" defer></script>
+    <!-- SDN_CONSUMER_ASSETS_START -->
+<link rel="stylesheet" href="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.c3f68d1cfd88478f10d836a5e829d1dfc6a10157972cf0f7d4d319d0636f2cc4.css" integrity="sha384-fICuhN4I9xqOK1F5vGGzl26opuO+xQIvTZXMSV76lWTBiQ6AfzztMGLLDw8yRT8i" crossorigin="anonymous">
+<script defer src="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.9ab041131df957fcb6ef7e3d87bf9d19fe313bc5d7f1e53337752faf0ba354da.js" integrity="sha384-FNcHq8FI7eBz2YUhfO3jNfmdObbCXmfg4ugmBEHzXW/KBpbUdJXqIzpn30OWJBuB" crossorigin="anonymous" data-sdn-wallet-public-client="v1"></script>
+<script defer src="/space-data-module-sdk/assets/vendor/sdn-stack-nav/1.3.0/sdn-stack-nav.2e5d4efc654388c85b79e53b1b148268e4083d9252f2a367ea257ccb50d270cd.js" integrity="sha384-XohIVyQyKflz7lf3TTrmIrihUTLtUhJaj/tTBlloTUjOItTmdQGLLFOmXWQwuwFg" crossorigin="anonymous" data-nav-style-url="/space-data-module-sdk/assets/vendor/sdn-stack-nav/1.3.0/sdn-stack-nav.36a36359ce18322185e9ff179f88175bab67d5ad84a14d9c08a54f2ff27267e7.css" data-nav-style-integrity="sha384-c4M8Fg+kYaeOYYtJVr7jJsde24IhSWkWaRyAOHEZU9jozhRck089aw+mnHwxymds" data-wallet-client-url="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.9ab041131df957fcb6ef7e3d87bf9d19fe313bc5d7f1e53337752faf0ba354da.js" data-wallet-client-integrity="sha384-FNcHq8FI7eBz2YUhfO3jNfmdObbCXmfg4ugmBEHzXW/KBpbUdJXqIzpn30OWJBuB" data-wallet-style-url="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.c3f68d1cfd88478f10d836a5e829d1dfc6a10157972cf0f7d4d319d0636f2cc4.css" data-wallet-style-integrity="sha384-fICuhN4I9xqOK1F5vGGzl26opuO+xQIvTZXMSV76lWTBiQ6AfzztMGLLDw8yRT8i" data-wallet-client-id="sdn-module-sdk-pages-v1" data-wallet-callback-uri="https://digitalarsenal.github.io/space-data-module-sdk/wallet-callback.html" data-wallet-registry-sha256="63784143e2ad8e2542d22148ff4a0a4da7a10f4b3f9909ae91a20dc0f60db06b"></script>
+<!-- SDN_CONSUMER_ASSETS_END -->
+  </head>
+  <body>
+    <canvas id="assembly" aria-hidden="true"></canvas>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <sdn-stack-nav active="module-sdk"></sdn-stack-nav>
+    <header class="sdn-header sdn-header-inflow">
+      <div class="sdn-header-inner">
+        <a class="sdn-header-brand" href="../"><span>Space Data Module SDK</span></a>
+        <nav class="sdn-header-links" aria-label="Site">
+          <a href="../byo-wasm-quickstart.html">Quickstart</a>
+          <a href="../conformance.html">Conformance</a>
+          <a href="#stack">Stack</a>
+          <a href="https://github.com/DigitalArsenal/space-data-module-sdk">GitHub</a>
+        </nav>
+        <div class="sdn-header-actions">
+          <button data-sdn-theme-toggle aria-label="Switch between light and dark theme"></button>
+          <button data-sdn-menu-toggle aria-label="Menu"></button>
+        </div>
+      </div>
+    </header>
+    <div class="shell">
+      <nav class="sidebar" id="sidebar" aria-label="Documentation">
+<h2>Start here</h2><ul>
+<li><a href="../index.html"><span>Module types</span></a></li>
+<li><a href="../byo-wasm-quickstart.html"><span>BYO-wasm quickstart</span></a></li>
+<li><a href="../conformance.html"><span>Conformance kit</span></a></li>
+<li><a href="../protect-and-sign.html"><span>Protect and sign</span></a></li>
+<li><a href="../publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="../capability-graph.html"><span>Capability graph</span></a></li>
+</ul>
+<h2>Motion, dynamics and control</h2><ul>
+<li><a href="./propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./maneuver.html"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./gnc.html"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
+<li><a href="./rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
+</ul>
+<h2>Event physics and safety</h2><ul>
+<li><a href="./breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Estimation, analytics and catalog</h2><ul>
+<li><a href="./estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
+<li><a href="./scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./renderer.html" aria-current="page"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Runtime contract</h2><ul>
+<li><a href="../events-abi.html"><span>Event locator ABI</span></a></li>
+<li><a href="../module-publication-standard.html"><span>Module publication standard</span></a></li>
+<li><a href="../browser-wasmedge-isomorphic.html"><span>Browser / WasmEdge isomorphism</span></a></li>
+<li><a href="../isomorphic-pthreads.html"><span>Isomorphic pthreads</span></a></li>
+<li><a href="../tri-runtime-parity.html"><span>Tri-runtime parity</span></a></li>
+<li><a href="../tri-runtime-parity-gate.html"><span>Tri-runtime parity gate</span></a></li>
+<li><a href="../testing-harness.html"><span>Testing harness</span></a></li>
+<li><a href="../language-runtime-matrix.html"><span>Language and runtime matrix</span></a></li>
+</ul>
+<h2>Host surfaces</h2><ul>
+<li><a href="../flatsql-host-contract.html"><span>FlatSQL host contract</span></a></li>
+<li><a href="../flatsql-streaming-standard.html"><span>FlatSQL streaming standard</span></a></li>
+<li><a href="../secrets-capability.html"><span>Credential lanes</span></a></li>
+<li><a href="../protocol-installation.html"><span>Protocol installation</span></a></li>
+<li><a href="../data-proxy.html"><span>Data proxy sources</span></a></li>
+<li><a href="../gpu-module-abi.html"><span>GPU module ABI</span></a></li>
+<li><a href="../module-bundle-runtime-plan.html"><span>Module bundle runtime</span></a></li>
+<li><a href="../isomorphic-sdn-runtime-plan.html"><span>Isomorphic SDN runtime</span></a></li>
+<li><a href="../node-red-default-node-parity.html"><span>Node-RED node parity</span></a></li>
+</ul>
+      </nav>
+      <main class="doc" id="main">
+      <p class="breadcrumb"><a href="../index.html">Module types</a> / Rendering, foundation and node infrastructure</p>
+        <h1>Renderer</h1>
+      <p class="doc-meta"><span class="pill pill-experimental">experimental</span><span>Experimental. Real code exists and its shape is expected to change. Do not ship a commercial module against it yet.</span></p>
+      <p class="doc-meta"><span><code>pluginFamily: &quot;renderer&quot;</code> (2) &middot; <code>$CCT</code> <code>VISUALIZATION_AND_RENDERING</code> &middot; legacy <code>$PLG</code> <code>Renderer</code><br /><code>pluginFamily: &quot;shader&quot;</code> (6) &middot; <code>$CCT</code> <code>VISUALIZATION_AND_RENDERING</code> &middot; legacy <code>$PLG</code> <code>Shader</code><br /><code>pluginFamily: &quot;sdf&quot;</code> (7) &middot; <code>$CCT</code> <code>VISUALIZATION_AND_RENDERING</code> &middot; legacy <code>$PLG</code> <code>Analysis</code></span></p>
+<p><strong>Status: EXPERIMENTAL.</strong> The GPU module ABI is written, its C header and a template ship in this SDK, and first-party renderers ship. The two have not met yet: no renderer declares the GPU capability. The ABI is not frozen, it has no conformance kit, and the typed <code>$PLG</code> record has no value for the capability.</p>
+<h2 id="scope"><a class="anchor" href="#scope" aria-hidden="true">#</a>Scope</h2>
+<p>Produce what a scene draws: GPU compute, shader programs, signed distance fields, Gaussian splats, point tiles and meshes. Three manifest families meet here, <code>renderer</code>, <code>shader</code> and <code>sdf</code>, because they share one contract with the engine: buffers on a device the host owns.</p>
+<p>A visual effect driven by an event belongs to <a href="./effects.html">effects</a>. Writing a file for another tool belongs to an <a href="./exporter.html">exporter</a>.</p>
+<h2 id="what-exists-today"><a class="anchor" href="#what-exists-today" aria-hidden="true">#</a>What exists today</h2>
+<ul>
+<li><strong><a href="../gpu-module-abi.html">GPU module ABI</a>:</strong> the <code>gpu_compute</code> capability, the layout header <code>space_data_gpu_abi.h</code>, dispatch by the host, and shared buffers between modules (<code>webgpu.v2</code>).</li>
+<li><code>templates/gpu-module</code>: that header and a starter manifest. It is a layout to copy, not a runnable module, and <code>init</code> does not scaffold it.</li>
+<li><code>analysis/place-3d</code> in the first-party <code>space-data-network-modules</code> repository: a place in 3D from imagery, as Gaussian-splat tiles and building meshes, with no GPU of its own. It hands the engine data to draw.</li>
+<li>Three closed first-party modules, two renderers and one shader module, that do not declare the GPU capability either.</li>
+<li>Two modules of other families, <code>analysis/conjunction-assessment</code> and <code>propagator/sdn-ap</code>, that declare <code>gpu_compute</code> for their numerical work. They are the capability's real users today.</li>
+</ul>
+<p>Two rules hold for every module of the family. The artifact at <code>dist/isomorphic/module.wasm</code> must run with no GPU at all, so a missing adapter means a slower answer and never a partial one. A GPU broad phase may report extra candidates and must never drop one.</p>
+<h2 id="live-displays-oel-v190"><a class="anchor" href="#live-displays-oel-v190" aria-hidden="true">#</a>Live displays: OEL v1.9.0</h2>
+<p>Orbital Engineering Lab (OEL) v1.9.0 added live display kits for Blender, Godot, Unity and Unreal, and camera images returned to flight software with timestamps. On the Space Data Network a display is a client that reads the records a module puts out, and any of those engines can be one. This SDK ships no starter kit for them. Images returned to a control loop are covered on the <a href="./gnc.html">GNC</a> page.</p>
+<h2 id="declaring-it"><a class="anchor" href="#declaring-it" aria-hidden="true">#</a>Declaring it</h2>
+<p>Declare <code>&quot;pluginFamily&quot;: &quot;renderer&quot;</code>, <code>&quot;shader&quot;</code> or <code>&quot;sdf&quot;</code>. No module declares <code>sdf</code> yet.</p>
+<h2 id="what-remains-before-shipped"><a class="anchor" href="#what-remains-before-shipped" aria-hidden="true">#</a>What remains before Shipped</h2>
+<ul>
+<li>A <code>.fbs</code> source for the GPU layouts, in place of a header written by hand, with a drift gate.</li>
+<li>A value for the GPU capability in the typed <code>$PLG</code> record.</li>
+<li>A conformance kit that compares the GPU path with the CPU path and catches a planted defect, and a reference module that runs both.</li>
+<li>A stated parity envelope. GPU arithmetic is not byte-identical between devices, so this family will need a tolerance where others need equality.</li>
+</ul>
+      <section class="playground" id="playground-slot" data-family="renderer" data-playground="pending" aria-labelledby="playground-title">
+        <h2 id="playground-title">Playground</h2>
+        <p>
+          An in-browser build-and-run playground for the <code>renderer</code> harness
+          mounts here. It is being built under the graph task
+          <code>sdk-playground-emception</code>; this slot is its reserved mount
+          point and is intentionally empty until that lands.
+        </p>
+      </section>
+        <p class="doc-footer">
+          Source of truth for this page:
+          <code>docs/families/renderer.md</code>. Regenerate with
+          <code>npm run build:docs</code>.
+        </p>
+      </main>
+<nav class="rail" aria-label="On this page"><h2>On this page</h2><ul><li><a class="depth-2" href="#scope">Scope</a></li>
+<li><a class="depth-2" href="#what-exists-today">What exists today</a></li>
+<li><a class="depth-2" href="#live-displays-oel-v190">Live displays: OEL v1.9.0</a></li>
+<li><a class="depth-2" href="#declaring-it">Declaring it</a></li>
+<li><a class="depth-2" href="#what-remains-before-shipped">What remains before Shipped</a></li></ul></nav>
+    </div>
+    <section id="stack" data-sdn-stack="module-sdk"></section>
+    <footer class="sdn-footer">
+      <div class="sdn-footer-inner">
+        <a class="sdn-footer-brand" href="https://spacedatanetwork.org/">Space Data Network</a>
+        <nav class="sdn-footer-links" aria-label="Footer">
+          <a href="../byo-wasm-quickstart.html">Quickstart</a>
+          <a href="../conformance.html">Conformance</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="https://github.com/DigitalArsenal/space-data-module-sdk">GitHub</a>
+        </nav>
+        <p class="sdn-footer-legal">Apache-2.0 License &middot; &copy; Edgesource Corporation &middot; <a href="mailto:tj@edgesource.com">tj@edgesource.com</a></p>
+      </div>
+    </footer>
+  </body>
+</html>

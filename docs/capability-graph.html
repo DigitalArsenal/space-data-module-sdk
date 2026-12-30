@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./assets/sdn-chrome/sdn-chrome.css" />
+    <script src="./assets/sdn-chrome/sdn-chrome.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="space-data-module graph answers questions about a set of modules from their" />
+    <title>Capability graph — Space Data Module SDK</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'><defs><linearGradient id='t' gradientUnits='userSpaceOnUse' x1='16' y1='29' x2='16' y2='3'><stop offset='0' stop-color='%23f5a524' stop-opacity='0'/><stop offset='.55' stop-color='%23f5a524' stop-opacity='.55'/><stop offset='1' stop-color='%23f5a524'/></linearGradient></defs><circle cx='16' cy='16' r='13' stroke='%23f5f5f7' stroke-width='1.6' opacity='.3'/><path d='M16 29A13 13 0 0 1 16 3' stroke='url(%23t)' stroke-width='2.2' stroke-linecap='round'/><path d='M16 10.2L10.4 20.1H21.6Z' stroke='%23f5f5f7' stroke-width='1.6' stroke-linejoin='round'/><circle cx='16' cy='10.2' r='2.6' fill='%23f5f5f7'/><circle cx='10.4' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='21.6' cy='20.1' r='2.6' fill='%23f5f5f7'/><circle cx='16' cy='3' r='2.5' fill='%23f5a524'/></svg>" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./assembly.js" defer></script>
+    <script src="./assets/ai-credits/ai-credits.js" defer></script>
+    <!-- SDN_CONSUMER_ASSETS_START -->
+<link rel="stylesheet" href="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.c3f68d1cfd88478f10d836a5e829d1dfc6a10157972cf0f7d4d319d0636f2cc4.css" integrity="sha384-fICuhN4I9xqOK1F5vGGzl26opuO+xQIvTZXMSV76lWTBiQ6AfzztMGLLDw8yRT8i" crossorigin="anonymous">
+<script defer src="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.9ab041131df957fcb6ef7e3d87bf9d19fe313bc5d7f1e53337752faf0ba354da.js" integrity="sha384-FNcHq8FI7eBz2YUhfO3jNfmdObbCXmfg4ugmBEHzXW/KBpbUdJXqIzpn30OWJBuB" crossorigin="anonymous" data-sdn-wallet-public-client="v1"></script>
+<script defer src="/space-data-module-sdk/assets/vendor/sdn-stack-nav/1.3.0/sdn-stack-nav.2e5d4efc654388c85b79e53b1b148268e4083d9252f2a367ea257ccb50d270cd.js" integrity="sha384-XohIVyQyKflz7lf3TTrmIrihUTLtUhJaj/tTBlloTUjOItTmdQGLLFOmXWQwuwFg" crossorigin="anonymous" data-nav-style-url="/space-data-module-sdk/assets/vendor/sdn-stack-nav/1.3.0/sdn-stack-nav.36a36359ce18322185e9ff179f88175bab67d5ad84a14d9c08a54f2ff27267e7.css" data-nav-style-integrity="sha384-c4M8Fg+kYaeOYYtJVr7jJsde24IhSWkWaRyAOHEZU9jozhRck089aw+mnHwxymds" data-wallet-client-url="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.9ab041131df957fcb6ef7e3d87bf9d19fe313bc5d7f1e53337752faf0ba354da.js" data-wallet-client-integrity="sha384-FNcHq8FI7eBz2YUhfO3jNfmdObbCXmfg4ugmBEHzXW/KBpbUdJXqIzpn30OWJBuB" data-wallet-style-url="/space-data-module-sdk/assets/vendor/hd-wallet-ui/2.2.1/sdn-wallet-public-client.c3f68d1cfd88478f10d836a5e829d1dfc6a10157972cf0f7d4d319d0636f2cc4.css" data-wallet-style-integrity="sha384-fICuhN4I9xqOK1F5vGGzl26opuO+xQIvTZXMSV76lWTBiQ6AfzztMGLLDw8yRT8i" data-wallet-client-id="sdn-module-sdk-pages-v1" data-wallet-callback-uri="https://digitalarsenal.github.io/space-data-module-sdk/wallet-callback.html" data-wallet-registry-sha256="63784143e2ad8e2542d22148ff4a0a4da7a10f4b3f9909ae91a20dc0f60db06b"></script>
+<!-- SDN_CONSUMER_ASSETS_END -->
+  </head>
+  <body>
+    <canvas id="assembly" aria-hidden="true"></canvas>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <sdn-stack-nav active="module-sdk"></sdn-stack-nav>
+    <header class="sdn-header sdn-header-inflow">
+      <div class="sdn-header-inner">
+        <a class="sdn-header-brand" href="./"><span>Space Data Module SDK</span></a>
+        <nav class="sdn-header-links" aria-label="Site">
+          <a href="./byo-wasm-quickstart.html">Quickstart</a>
+          <a href="./conformance.html">Conformance</a>
+          <a href="#stack">Stack</a>
+          <a href="https://github.com/DigitalArsenal/space-data-module-sdk">GitHub</a>
+        </nav>
+        <div class="sdn-header-actions">
+          <button data-sdn-theme-toggle aria-label="Switch between light and dark theme"></button>
+          <button data-sdn-menu-toggle aria-label="Menu"></button>
+        </div>
+      </div>
+    </header>
+    <div class="shell">
+      <nav class="sidebar" id="sidebar" aria-label="Documentation">
+<h2>Start here</h2><ul>
+<li><a href="./index.html"><span>Module types</span></a></li>
+<li><a href="./byo-wasm-quickstart.html"><span>BYO-wasm quickstart</span></a></li>
+<li><a href="./conformance.html"><span>Conformance kit</span></a></li>
+<li><a href="./protect-and-sign.html"><span>Protect and sign</span></a></li>
+<li><a href="./publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="./capability-graph.html" aria-current="page"><span>Capability graph</span></a></li>
+</ul>
+<h2>Motion, dynamics and control</h2><ul>
+<li><a href="./families/propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/maneuver.html"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/gnc.html"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
+<li><a href="./families/rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./families/rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
+</ul>
+<h2>Event physics and safety</h2><ul>
+<li><a href="./families/breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./families/effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Estimation, analytics and catalog</h2><ul>
+<li><a href="./families/estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./families/data-source.html"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./families/parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
+<li><a href="./families/scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./families/renderer.html"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./families/foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./families/infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Runtime contract</h2><ul>
+<li><a href="./events-abi.html"><span>Event locator ABI</span></a></li>
+<li><a href="./module-publication-standard.html"><span>Module publication standard</span></a></li>
+<li><a href="./browser-wasmedge-isomorphic.html"><span>Browser / WasmEdge isomorphism</span></a></li>
+<li><a href="./isomorphic-pthreads.html"><span>Isomorphic pthreads</span></a></li>
+<li><a href="./tri-runtime-parity.html"><span>Tri-runtime parity</span></a></li>
+<li><a href="./tri-runtime-parity-gate.html"><span>Tri-runtime parity gate</span></a></li>
+<li><a href="./testing-harness.html"><span>Testing harness</span></a></li>
+<li><a href="./language-runtime-matrix.html"><span>Language and runtime matrix</span></a></li>
+</ul>
+<h2>Host surfaces</h2><ul>
+<li><a href="./flatsql-host-contract.html"><span>FlatSQL host contract</span></a></li>
+<li><a href="./flatsql-streaming-standard.html"><span>FlatSQL streaming standard</span></a></li>
+<li><a href="./secrets-capability.html"><span>Credential lanes</span></a></li>
+<li><a href="./protocol-installation.html"><span>Protocol installation</span></a></li>
+<li><a href="./data-proxy.html"><span>Data proxy sources</span></a></li>
+<li><a href="./gpu-module-abi.html"><span>GPU module ABI</span></a></li>
+<li><a href="./module-bundle-runtime-plan.html"><span>Module bundle runtime</span></a></li>
+<li><a href="./isomorphic-sdn-runtime-plan.html"><span>Isomorphic SDN runtime</span></a></li>
+<li><a href="./node-red-default-node-parity.html"><span>Node-RED node parity</span></a></li>
+</ul>
+      </nav>
+      <main class="doc" id="main">
+        <h1>Capability graph</h1>
+<p><code>space-data-module graph</code> answers questions about a set of modules from their manifests alone: which module produces a record, which modules can read it, how to get from one record to another, and what a change would reach. It reads <code>plugin-manifest.json</code> files on disk. It opens no network connection, runs no module and sends nothing anywhere.</p>
+<p>Run a search before writing a new module. The capability may already exist.</p>
+<h2 id="commands"><a class="anchor" href="#commands" aria-hidden="true">#</a>Commands</h2>
+<p>Point it at one or more module repositories with <code>--root</code>, which may be repeated. With no <code>--root</code> it reads the current directory.</p>
+<div class="codeblock"><div class="codeblock-head">sh</div><pre><code># Find modules, methods, families and record types by word
+npx space-data-module graph search &quot;solar array&quot; --root ./modules
+
+# Everything known about one module, one family or one record type
+npx space-data-module graph explain analysis/reentry --root ./modules
+npx space-data-module graph explain family:dynamics --root ./modules
+npx space-data-module graph explain OEM.fbs --root ./modules
+
+# Who writes a record, and who reads it
+npx space-data-module graph producers OEM.fbs --root ./modules
+npx space-data-module graph consumers OEM.fbs --root ./modules
+
+# Do these modules fit together, and what is still missing
+npx space-data-module graph compose analysis/schedule-bridge analysis/mission-scheduler --root ./modules
+
+# The shortest chain of modules from one record to another
+npx space-data-module graph path OMM.fbs CDM.fbs --root ./modules --depth 6
+
+# What could be affected downstream
+npx space-data-module graph impact analysis/reentry --root ./modules --depth 3
+
+# Does every module belong to a documented family
+npx space-data-module graph coverage --root ./modules --root ./more-modules</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>Option</th><th>Meaning</th></tr></thead><tbody><tr><td><code>--root &lt;dir&gt;</code></td><td>A module repository to read. Repeat it for several</td></tr><tr><td><code>--depth &lt;n&gt;</code></td><td>The longest chain for <code>path</code> (default 6), or the number of hops for <code>impact</code> (default 3)</td></tr><tr><td><code>--limit &lt;n&gt;</code></td><td>The number of results from <code>search</code></td></tr><tr><td><code>--json</code></td><td>Print the whole result as JSON</td></tr></tbody></table></div>
+<p>A record type is named by its schema (<code>OEM.fbs</code>), its code (<code>OEM</code>) or its file identifier (<code>$OEM</code>). Quote the last form, because a shell reads <code>$OEM</code> as a variable: <code>'$OEM'</code>.</p>
+<p>A module is named by its <code>pluginId</code> or by its path under a root. If two modules share a <code>pluginId</code>, name the one you mean by path; an ambiguous name is refused.</p>
+<h2 id="how-modules-are-linked"><a class="anchor" href="#how-modules-are-linked" aria-hidden="true">#</a>How modules are linked</h2>
+<p>Two modules are linked when an output port of one and an input port of the other accept the same type. The comparison is the SDK's own <code>payloadTypeRefsMatch</code>: wire format, schema name, file identifier, root type, and the version and hash where a port states them.</p>
+<ul>
+<li><strong>A port that accepts any FlatBuffer never links.</strong> It would connect to everything and say nothing. <code>explain</code> shows such ports.</li>
+<li><strong>A path goes through methods.</strong> Each step enters and leaves one method, so a module that reads <code>$OMM</code> in one method and writes <code>$CDM</code> in another is not a path. Each step also lists the other inputs that method requires.</li>
+<li><strong>Impact is an upper bound.</strong> It works on whole modules. It shows what could be reached, not what will change.</li>
+</ul>
+<h2 id="what-a-link-does-not-prove"><a class="anchor" href="#what-a-link-does-not-prove" aria-hidden="true">#</a>What a link does not prove</h2>
+<p>The graph compares types, not meanings. <code>$PCE</code> carries named parameters and <code>MCFG</code> carries settings, and many unrelated modules use both. A path through either is possible on paper and may mean nothing. The same record can also carry another frame, time scale or unit than the reader expects. Treat a path as a candidate and read both manifests. <a href="./families/flow.html"><code>flow check</code></a> applies more rules than this graph does, and it has the last word on a real composition.</p>
+<h2 id="coverage"><a class="anchor" href="#coverage" aria-hidden="true">#</a>Coverage</h2>
+<p><code>coverage</code> checks that every manifest's <code>pluginFamily</code> is in the SDK vocabulary and that its <a href="./index.html">family</a> has a page on this site. It exits with code 1, and names the modules, when any is not accounted for or when it finds no modules at all, so it can gate a repository's CI.</p>
+<p>The totals count modules by declared family, by harness family and by <code>$CCT</code> capability class. A module that still declares the deprecated <code>basilisk</code> family is counted as accounted for and listed separately.</p>
+<h2 id="what-is-read-and-what-is-skipped"><a class="anchor" href="#what-is-read-and-what-is-skipped" aria-hidden="true">#</a>What is read, and what is skipped</h2>
+<p>Every <code>plugin-manifest.json</code> under a root counts, except below directories named <code>.git</code>, <code>node_modules</code>, <code>dist</code>, <code>fixtures</code>, <code>test</code> or <code>tests</code>. A manifest that cannot be parsed is reported as unreadable rather than left out in silence. Results do not depend on the order in which the files are found.</p>
+<h2 id="from-javascript"><a class="anchor" href="#from-javascript" aria-hidden="true">#</a>From JavaScript</h2>
+<div class="codeblock"><div class="codeblock-head">js</div><pre><code>import {
+  buildCapabilityGraph,
+  searchGraph,
+  explainNode,
+  findSchemaProducers,
+  findSchemaConsumers,
+  composeModules,
+  findSchemaPath,
+  findImpact,
+  auditCoverage,
+} from &quot;space-data-module-sdk&quot;;
+
+const graph = buildCapabilityGraph({ roots: [&quot;./modules&quot;] });
+const chain = findSchemaPath(graph, &quot;OMM.fbs&quot;, &quot;CDM.fbs&quot;, { maxDepth: 6 });
+const audit = auditCoverage(graph);</code></pre></div>
+<p>These functions read files, so they run in Node, not in a browser. The code is <code>src/graph/capabilityGraph.js</code>.</p>
+
+        <p class="doc-footer">
+          Source of truth for this page:
+          <code>docs/capability-graph.md</code>. Regenerate with
+          <code>npm run build:docs</code>.
+        </p>
+      </main>
+<nav class="rail" aria-label="On this page"><h2>On this page</h2><ul><li><a class="depth-2" href="#commands">Commands</a></li>
+<li><a class="depth-2" href="#how-modules-are-linked">How modules are linked</a></li>
+<li><a class="depth-2" href="#what-a-link-does-not-prove">What a link does not prove</a></li>
+<li><a class="depth-2" href="#coverage">Coverage</a></li>
+<li><a class="depth-2" href="#what-is-read-and-what-is-skipped">What is read, and what is skipped</a></li>
+<li><a class="depth-2" href="#from-javascript">From JavaScript</a></li></ul></nav>
+    </div>
+    <section id="stack" data-sdn-stack="module-sdk"></section>
+    <footer class="sdn-footer">
+      <div class="sdn-footer-inner">
+        <a class="sdn-footer-brand" href="https://spacedatanetwork.org/">Space Data Network</a>
+        <nav class="sdn-footer-links" aria-label="Footer">
+          <a href="./byo-wasm-quickstart.html">Quickstart</a>
+          <a href="./conformance.html">Conformance</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="https://github.com/DigitalArsenal/space-data-module-sdk">GitHub</a>
+        </nav>
+        <p class="sdn-footer-legal">Apache-2.0 License &middot; &copy; Edgesource Corporation &middot; <a href="mailto:tj@edgesource.com">tj@edgesource.com</a></p>
+      </div>
+    </footer>
+  </body>
+</html>
