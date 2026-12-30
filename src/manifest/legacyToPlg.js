@@ -8,8 +8,8 @@
  * canonical spacedatastandards.org PLG schema.
  *
  * Compatibility mappings:
- *   - plugin_family → plugin_type (best-effort; families without a PLG
- *     counterpart fall back to `Analysis`).
+ *   - plugin_family → plugin_type (the legacy PLG projection; it is lossy, and
+ *     families without a PLG counterpart become `Analysis`).
  *   - methods[].input_ports/output_ports are preserved as PLG METHODS and
  *     summarized into EntryFunction.input_schemas/output_schema for older
  *     consumers.
@@ -21,7 +21,14 @@
 
 import { CapabilityKind } from "../generated/orbpro/manifest/capability-kind.js";
 import { PluginFamily } from "../generated/orbpro/manifest/plugin-family.js";
+import { pluginCategory } from "../generated/spacedatastandards/plg/main.js";
+import { sdsPluginCategoryByFamily } from "./normalize.js";
 
+/**
+ * The families that predate the declared projection. Their `PLUGIN_TYPE` bytes
+ * are inside shipped, signed artifacts, so they stay as they are here; every
+ * other family follows `sdsPluginCategoryByFamily`.
+ */
 const FAMILY_TO_PLUGIN_TYPE = Object.freeze({
   sensor: "sensor",
   propagator: "propagator",
@@ -37,6 +44,14 @@ const FAMILY_TO_PLUGIN_TYPE = Object.freeze({
   infrastructure: "analysis",
   flow: "analysis",
   bridge: "analysis",
+  maneuver: "analysis",
+  orbit_determination: "analysis",
+  foundation: "analysis",
+  parser: "analysis",
+  validator: "analysis",
+  exporter: "analysis",
+  publisher: "analysis",
+  basilisk: "analysis",
 });
 
 function normalizePluginTypeFromFamily(family) {
@@ -48,7 +63,11 @@ function normalizePluginTypeFromFamily(family) {
   } else {
     return "analysis";
   }
-  return FAMILY_TO_PLUGIN_TYPE[key] ?? "analysis";
+  if (Object.hasOwn(FAMILY_TO_PLUGIN_TYPE, key)) {
+    return FAMILY_TO_PLUGIN_TYPE[key];
+  }
+  const category = sdsPluginCategoryByFamily[PluginFamily[key.toUpperCase()]];
+  return category === undefined ? "analysis" : pluginCategory[category];
 }
 
 function normalizeCapabilityName(value) {

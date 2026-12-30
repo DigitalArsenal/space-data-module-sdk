@@ -1,9 +1,24 @@
 # Obstruction
 
-**Status: DESIGNED, and thinner than any other Designed family.** One paragraph
-of intent exists, in one open task, blocked behind two unfinished prerequisites.
-There is no schema, no header, no code, and no package. This page exists so the
-scope is stated honestly rather than implied by silence.
+**Status: DESIGNED, and thinner than any other Designed family.** For the ABI,
+one paragraph of intent exists, in one open task, blocked behind two unfinished
+prerequisites: there is no schema, no header and no reference module. Terrain and
+horizon masking do ship, inside modules of other families, and are listed below.
+
+## What exists today
+
+No module has obstruction as its whole job. These methods in the first-party
+`space-data-network-modules` repository answer the question for their own caller:
+
+| Module and method | What it answers | Records in and out |
+| --- | --- | --- |
+| `analysis/constellation-scale-ops`, `evaluate_terrain_masked_access` | Whether terrain blocks the line of sight, by marching a ray over an elevation grid on any body | `$DTT`, `$OEM`, `$SIT` to `$ACW` |
+| `analysis/multibody-access-coverage`, `evaluate_multibody_sites_and_access` | Access with a horizon mask by azimuth, and the limb of the body | `$OEM`, `$SIT`, `$SNR` to `$ACW` |
+| `analysis/rf-link-physics`, `evaluate_terrain_propagation` | How much a ridge or the curve of the Earth takes from a radio path | `$SIT`, `$RFB` to `$RFL` |
+| `analysis/structural-mechanics`, `analyze_structure` | How much of the sky a spacecraft's own structure hides | `MCFG` to `$PCE` |
+
+A module whose job is obstruction declares `"pluginFamily": "obstruction"` (SDK
+0.30.0 or later). None does yet.
 
 ## Doctrine
 
@@ -26,7 +41,7 @@ data fetching.
 
 ## Import and export set
 
-**Not specified.** Nothing exists.
+**Not specified.**
 
 ## Wire layout
 
@@ -91,6 +106,6 @@ None.
 - An ABI-freeze consultation with the module-SDK owner is a stated precondition
   and has not happened.
 
-Until those land, an integrator needing occlusion should compute it inside their
-own module against geometry they supply themselves, and expect to migrate when
-the shared contract exists.
+Until those land, an integrator needing occlusion should call one of the methods
+above, or compute it inside their own module against geometry they supply
+themselves, and expect to migrate when the shared contract exists.

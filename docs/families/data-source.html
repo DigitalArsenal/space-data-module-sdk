@@ -44,33 +44,56 @@
 <li><a href="../conformance.html"><span>Conformance kit</span></a></li>
 <li><a href="../protect-and-sign.html"><span>Protect and sign</span></a></li>
 <li><a href="../publication-submission.html"><span>Publication and listing</span></a></li>
+<li><a href="../capability-graph.html"><span>Capability graph</span></a></li>
 </ul>
-<h2>Dynamics</h2><ul>
+<h2>Motion, dynamics and control</h2><ul>
 <li><a href="./propagator.html"><span>Propagator</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./dynamics.html"><span>Dynamics</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./maneuver.html"><span>Maneuver</span><span class="tag tag-experimental">experimental</span></a></li>
 <li><a href="./propulsion.html"><span>Propulsion</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./attitude.html"><span>Attitude</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./gnc.html"><span>GNC</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./resources.html"><span>Resources</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Environment and interaction</h2><ul>
+<h2>RF, sensing, signatures and environment</h2><ul>
 <li><a href="./rf.html"><span>RF</span><span class="tag tag-designed">designed</span></a></li>
+<li><a href="./rf-decoder.html"><span>RF decoder</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./ew.html"><span>Electronic warfare</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./sensor.html"><span>Sensor</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./signature.html"><span>Signature</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./environment.html"><span>Environment</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./obstruction.html"><span>Obstruction</span><span class="tag tag-designed">designed</span></a></li>
 </ul>
-<h2>Event physics</h2><ul>
+<h2>Event physics and safety</h2><ul>
 <li><a href="./breakup.html"><span>Breakup</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./reentry.html"><span>Reentry</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./conjunction.html"><span>Conjunction</span><span class="tag tag-designed">designed</span></a></li>
 <li><a href="./effects.html"><span>Effects</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
-<h2>Estimation, data and logic</h2><ul>
+<h2>Estimation, analytics and catalog</h2><ul>
 <li><a href="./estimation.html"><span>Estimation</span><span class="tag tag-shipped">shipped</span></a></li>
-<li><a href="./data-source.html" aria-current="page"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
 <li><a href="./analytics.html"><span>Analytics</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./catalog.html"><span>Catalog</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Data ingest, codecs and delivery</h2><ul>
+<li><a href="./data-source.html" aria-current="page"><span>Data source</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./data-proxy.html"><span>Data proxy</span><span class="tag tag-shipped">shipped</span></a></li>
+<li><a href="./parser.html"><span>Parser</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./validator.html"><span>Validator</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./exporter.html"><span>Exporter</span><span class="tag tag-planned">planned</span></a></li>
+</ul>
+<h2>Orchestration, scheduling and behavior</h2><ul>
 <li><a href="./scheduler.html"><span>Scheduler</span><span class="tag tag-planned">planned</span></a></li>
 <li><a href="./behavior.html"><span>Behavior</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./scenario.html"><span>Scenario</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./flow.html"><span>Flow</span><span class="tag tag-experimental">experimental</span></a></li>
+</ul>
+<h2>Rendering, foundation and node infrastructure</h2><ul>
+<li><a href="./renderer.html"><span>Renderer</span><span class="tag tag-experimental">experimental</span></a></li>
+<li><a href="./foundation.html"><span>Foundation</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./storage.html"><span>Storage</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./licensing.html"><span>Licensing</span><span class="tag tag-planned">planned</span></a></li>
+<li><a href="./infrastructure.html"><span>Infrastructure</span><span class="tag tag-planned">planned</span></a></li>
 </ul>
 <h2>Runtime contract</h2><ul>
 <li><a href="../events-abi.html"><span>Event locator ABI</span></a></li>
@@ -95,16 +118,17 @@
 </ul>
       </nav>
       <main class="doc" id="main">
-      <p class="breadcrumb"><a href="../index.html">Module types</a> / Estimation, data and logic</p>
+      <p class="breadcrumb"><a href="../index.html">Module types</a> / Data ingest, codecs and delivery</p>
         <h1>Data source</h1>
-      <p class="doc-meta"><span class="pill pill-shipped">shipped</span><span>Shipped contract. Generated from a ratified .fbs single source, covered by a conformance kit and a reference module.</span></p>
+      <p class="doc-meta"><span class="pill pill-shipped">shipped</span><span>Shipped contract with a template and shipping modules. There is no separate data-source conformance kit.</span></p>
+      <p class="doc-meta"><span><code>pluginFamily: &quot;data_source&quot;</code> (4) &middot; <code>$CCT</code> <code>DATA_SOURCES_AND_INGEST</code> &middot; legacy <code>$PLG</code> <code>DataSource</code></span></p>
 <p><strong>Status:</strong> v1 — owner directive 2026-08-07, graph task <code>sdk-provider-access-abi</code>.</p>
 <p>One generalized port that lets a WASM module <strong>control</strong> imagery and terrain providers and <strong>read the already-decoded bytes</strong> those providers hold in memory — identical import names and signatures in the browser, in native WasmEdge, and in the Docker WasmEdge container.</p>
 <p>This is a <em>provider access</em> port, not a <em>Cesium</em> port and not an <em>OrbPro</em> port. Nothing in the guest ABI names an engine, a tile scheme, or a vendor. The same three imports serve a browser engine's live quadtree cache, a host-side tile store, and a deterministic test fixture.</p>
 <h2 id="what-this-port-is-not"><a class="anchor" href="#what-this-port-is-not" aria-hidden="true">#</a>What this port is NOT</h2>
 <p>Stated because it was read the other way and a consumer nearly built on it: this is a <strong>raster tile</strong> port. <code>sdm_provider_tile_desc_t.kind</code> has exactly two members — terrain and imagery — and every <code>acquire</code> operation (<code>tile</code>, <code>profile</code>, <code>region</code>) is geospatial. There is no <code>kind</code>, no <code>encoding</code> and no operation that describes a DAF record, an ephemeris block, a tracking-data message or any other non-raster container.</p>
 <p>A module that reads bytes which are not tiles does <strong>not</strong> use this port. It takes those bytes on a declared input port of its own method surface, as <code>data-source/oem-source-iss</code> does (<code>pluginFamily: &quot;data_source&quot;</code>, <code>capabilities: []</code>, <code>externalInterfaces: []</code>), and an ephemeris container reaches a propagator through <code>plugin_init_ephemeris</code> — see <a href="./propagator.html#ephemeris-ingest">the propagator ABI</a>. Stretching a tile descriptor over a record stream would be an ABI-shaped lie, which is the exact failure this SDK exists to prevent.</p>
-<p>Scope note on the family matrix: <code>docs/harness-family-matrix.md</code> lists data-source as covered by &quot;a conformance kit and a reference module&quot;. No data-source conformance kit exists — <code>src/conformance/index.js</code> freezes <code>CONFORMANCE_FAMILIES</code> to <code>[&quot;propagator&quot;]</code>, which is today the only harnessed family with a kit. Read the matrix row as the reference-module claim only.</p>
+<p>Scope note: data-source is Shipped on the strength of its contract, its templates and its shipping modules. It has no conformance kit. <code>src/conformance/index.js</code> freezes <code>CONFORMANCE_FAMILIES</code> to <code>[&quot;estimation&quot;, &quot;propagator&quot;]</code>, the two families that have one.</p>
 <h2 id="doctrine"><a class="anchor" href="#doctrine" aria-hidden="true">#</a>Doctrine</h2>
 <p>Four rules govern every line below.</p>
 <ol>

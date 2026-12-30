@@ -191,6 +191,212 @@ export function encodePluginManifest(manifest: PluginManifest): Uint8Array;
 export function decodePluginManifest(
   data: Uint8Array | ArrayBuffer | ArrayBufferView,
 ): PluginManifest;
+/** The family a manifest's `pluginFamily` declares (`schemas/PluginManifest.fbs`). */
+export { PluginFamily } from "./generated/orbpro/manifest/plugin-family.js";
+/** Every accepted `pluginFamily` string and its enum value. */
+export const pluginFamilyByName: Readonly<Record<string, number>>;
+/** Every accepted `pluginFamily` string, sorted. */
+export const PluginFamilyNames: readonly string[];
+/** `PluginFamily` value → legacy SDS `pluginCategory` member name. */
+export const sdsPluginCategoryByFamily: Readonly<Record<number, string>>;
+/** `PluginFamily` value → `$CCT` `capabilityClass` member name. */
+export const sdsCapabilityClassByFamily: Readonly<Record<number, string>>;
+export class UnknownPluginFamilyError extends Error {
+  readonly code: "unknown-plugin-family";
+  readonly value: unknown;
+  readonly validFamilies: readonly string[];
+  constructor(value: unknown);
+}
+/** @throws {UnknownPluginFamilyError} when the value is not in the vocabulary. */
+export function normalizePluginFamily(value: string | number): number;
+
+export type HarnessFamilyStatus = "shipped" | "experimental" | "designed" | "planned";
+export interface HarnessFamily {
+  readonly id: string;
+  readonly title: string;
+  /** Id of its {@link HarnessFamilyGroup}. */
+  readonly group: string;
+  /** The state of the family's contract, not of the modules that ship under it. */
+  readonly status: HarnessFamilyStatus;
+  readonly statusNote?: string;
+  /** `PluginFamily` values this family documents. */
+  readonly pluginFamilies: readonly number[];
+  /** `$CCT` `capabilityClass` member names. */
+  readonly capabilityClasses: readonly string[];
+  readonly blurb: string;
+  /** Markdown source, relative to `docs/`. */
+  readonly docSrc: string;
+  /** Generated page, relative to `docs/`. */
+  readonly docOut: string;
+}
+export interface HarnessFamilyGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly blurb: string;
+  readonly families: readonly string[];
+}
+export const HARNESS_FAMILY_STATUSES: readonly HarnessFamilyStatus[];
+export const HARNESS_FAMILIES: readonly HarnessFamily[];
+export const HARNESS_FAMILY_GROUPS: readonly HarnessFamilyGroup[];
+export function getHarnessFamily(id: string): HarnessFamily | null;
+/** @throws {UnknownPluginFamilyError} when the value is not in the vocabulary. */
+export function harnessFamilyForPluginFamily(
+  pluginFamily: string | number,
+): HarnessFamily | null;
+
+// --- Capability graph (docs/capability-graph.md) ---
+
+export interface CapabilityGraphType {
+  fileIdentifier?: string;
+  schemaName?: string;
+  rootTypeName?: string;
+  wireFormat?: string;
+  requiredAlignment?: number;
+  [field: string]: unknown;
+}
+export interface CapabilityGraphPort {
+  portId: string;
+  required: boolean;
+  /** The port takes any FlatBuffer, so it states no contract to link by. */
+  acceptsAny: boolean;
+  types: CapabilityGraphType[];
+}
+export interface CapabilityGraphMethod {
+  methodId: string;
+  description?: string;
+  inputPorts: CapabilityGraphPort[];
+  outputPorts: CapabilityGraphPort[];
+}
+export interface CapabilityGraphModule {
+  /** `pluginId`, or `<pluginId>@<path>` when several manifests share it. */
+  id: string;
+  pluginId: string;
+  /** `<root directory name>/<path under the root>`. */
+  path: string;
+  name: string;
+  version: string | null;
+  description?: string;
+  pluginFamily: string | null;
+  harnessFamily: string | null;
+  capabilityClass: string | null;
+  legacyPluginCategory: string | null;
+  familyError?: string;
+  threadModel: string | null;
+  capabilities: unknown[];
+  methods: CapabilityGraphMethod[];
+}
+export interface CapabilityGraphSchema {
+  /** The file identifier, or the schema name when a type states no identifier. */
+  id: string;
+  schemaNames: string[];
+  rootTypeNames: string[];
+  producers: string[];
+  consumers: string[];
+}
+export interface CapabilityGraph {
+  modules: CapabilityGraphModule[];
+  unreadable: Array<{ path: string; reason: string }>;
+  families: Array<{ id: string; status: HarnessFamilyStatus; modules: string[] }>;
+  schemas: CapabilityGraphSchema[];
+}
+export interface CapabilityGraphPortRef {
+  module: string;
+  method: string;
+  port: string;
+}
+export interface CapabilityGraphTypedPort extends CapabilityGraphPortRef {
+  path: string;
+  required?: boolean;
+  type: CapabilityGraphType;
+}
+export function buildCapabilityGraph(options: { roots: string[] }): CapabilityGraph;
+export function searchGraph(
+  graph: CapabilityGraph,
+  query: string,
+  options?: { limit?: number },
+): Array<{
+  kind: "schema" | "family" | "module" | "method";
+  id: string;
+  title: string;
+  matched: number;
+  score: number;
+}>;
+export function explainNode(
+  graph: CapabilityGraph,
+  id: string,
+): ({ kind: "module" | "family" | "schema"; id: string } & Record<string, unknown>) | null;
+export function findSchemaProducers(
+  graph: CapabilityGraph,
+  schema: string,
+): CapabilityGraphTypedPort[];
+export function findSchemaConsumers(
+  graph: CapabilityGraph,
+  schema: string,
+): CapabilityGraphTypedPort[];
+export function composeModules(
+  graph: CapabilityGraph,
+  ids: string[],
+): {
+  ok: boolean;
+  modules: string[];
+  missing: string[];
+  links: Array<{ schema: string; from: CapabilityGraphPortRef; to: CapabilityGraphPortRef }>;
+  openInputs: Array<
+    CapabilityGraphPortRef & { required: boolean; schemas: string[]; acceptsAny?: true }
+  >;
+  incompatible: Array<{
+    schema: string;
+    from: CapabilityGraphPortRef;
+    to: CapabilityGraphPortRef;
+    reason: string;
+  }>;
+  isolated: string[];
+};
+export function findSchemaPath(
+  graph: CapabilityGraph,
+  fromSchema: string,
+  toSchema: string,
+  options?: { maxDepth?: number },
+): {
+  found: boolean;
+  from: string;
+  to: string;
+  reason?: string;
+  steps: Array<{
+    module: string;
+    path: string;
+    method: string;
+    inputPort: string;
+    consumes: string;
+    outputPort: string;
+    produces: string;
+    otherRequiredInputs: Array<{ port: string; schemas: string[] }>;
+  }>;
+};
+export function findImpact(
+  graph: CapabilityGraph,
+  target: string,
+  options?: { depth?: number },
+): {
+  target: { kind: "module" | "schema"; id: string };
+  depth: number;
+  total: number;
+  hops: Array<{
+    hop: number;
+    modules: Array<{ id: string; path: string; harnessFamily: string | null; via: string[] }>;
+  }>;
+};
+export function auditCoverage(graph: CapabilityGraph): {
+  totalModules: number;
+  accountedModules: number;
+  unaccountedModules: Array<{ id?: string; path: string; reason: string }>;
+  byFamily: Record<string, number>;
+  byHarnessFamily: Record<string, number>;
+  byCapabilityClass: Record<string, number>;
+  /** Modules that still declare `basilisk`, which `dynamics` replaces. */
+  deprecatedModules: string[];
+};
+
 export function toEmbeddedPluginManifest(manifest: PluginManifest): {
   manifest: unknown;
   warnings: string[];

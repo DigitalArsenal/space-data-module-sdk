@@ -6,11 +6,11 @@ codes, a shared runner and a measured tri-runtime parity envelope. It has no
 conformance kit and no reference module, so it is not `Shipped` and a
 commercial module should not be sold against it. The rest of the family
 (coverage quality, revisit statistics, availability, link-margin distributions)
-remains **Planned** and this page states its scope and nothing more.
+has no ratified ABI: its contract is still **Planned**, and its modules ship
+through the generic invoke envelope.
 
-This is a sub-harness, not a twentieth family. The nineteen-family taxonomy is
-owner-ratified; event location is analytics because it derives a figure over a
-scenario rather than advancing one.
+This is a sub-harness, not a family of its own. Event location is analytics
+because it derives a figure over a scenario rather than advancing one.
 
 ## Scope
 
@@ -53,6 +53,8 @@ Two decisions are worth reading the contract for:
 
 ## What exists today
 
+### Event location, in this SDK
+
 - `schemas/orbpro/Events.fbs` — the single source of the wire layout.
 - `include/orbpro/orbpro_events_abi.h` — generated, with size and offset locks;
   `node scripts/check-events-abi.mjs` fails when the two disagree.
@@ -66,9 +68,29 @@ Two decisions are worth reading the contract for:
   7.3e-12 s under Brent, are independent of the scan step at 60 / 137 / 300 s,
   survive time reversal, and agree across all three bracketing methods.
 
-Nothing else in this family is implemented. Matches for the word "analytics"
-elsewhere in the stack refer to product and interface analytics work, not to a
-plugin family.
+### Modules that ship on the generic envelope
+
+Modules in the first-party `space-data-network-modules` repository:
+
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `propagator/events` | Event times over a trajectory, and propagation to a condition | `$EVL`, `$OEM`, `$EOP` to `$EVL` |
+| `analysis/dop` | Dilution of precision for a navigation geometry | `$PCE` to `$PCE` |
+| `analysis/parameters` | Named quantities evaluated on orbital states | `$PCE`, `$EOP` to `$PCE` |
+| `analysis/optimizer-core` | Constrained, global and multi-objective optimization for other modules | `$PCE` to `$PCE` |
+
+### The `analysis` family is wider than this page
+
+`"pluginFamily": "analysis"` was for years the only name for a module that
+computes something, so it holds far more than analytics. When the taxonomy grew
+in December 2026, 130 of the 383 first-party modules still declared it. SDK
+0.30.0 gives most of them a family that says what they do: the pages for
+[resources](resources.html), [conjunction](conjunction.html),
+[reentry](reentry.html), [scheduler](scheduler.html) and the rest list them.
+
+Before declaring `analysis` on a new module, look for its own family in the
+[matrix](../index.html). Keep `analysis` for a figure of merit over a run, or for
+work that fits nowhere else.
 
 ## The rest of the family, and why it is still Planned
 
@@ -97,8 +119,7 @@ and Shipped only when all of the following exist:
 - A stated tri-runtime parity envelope. **(done, and measured)**
 - Exactly one generic consumer port. **(done: the pull loop)**
 
-Outside event location, do not build against this family. If your work falls in
-that scope and cannot wait, build a records-in, records-out module through the
-[BYO-wasm quickstart](../byo-wasm-quickstart.html) — that path needs no harness
-and is available now — and expect to migrate to the family ABI when it is
-ratified.
+Outside event location there is no family ABI to build against. Build a
+records-in, records-out module through the
+[BYO-wasm quickstart](../byo-wasm-quickstart.html), as the modules above do, and
+expect to migrate to the family ABI when it is ratified.

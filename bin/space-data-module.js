@@ -47,6 +47,8 @@ async function main(argv) {
       return runInit(rest);
     case "flow":
       return runFlow(rest);
+    case "graph":
+      return runGraph(rest);
     case "parity":
       return runParity(rest);
     case "parity-gate":
@@ -279,6 +281,13 @@ function printUsage() {
   space-data-module conformance estimation --self-test                                          (proves EKF/UKF alias, runtime divergence, and placeholder OCM are caught)
   space-data-module flow check ./flows/my.flow.json --deps ./modules-root
   space-data-module flow compile ./flows/my.flow.json --deps ./modules-root [--out ./flows/my/dist] [--stack-size <bytes>] [--allow-test-signer]
+  space-data-module graph search "solar array" --root ./modules [--root ./more-modules] [--limit 20] [--json]   (offline: reads plugin-manifest.json files only)
+  space-data-module graph explain <module|family:<id>|schema> --root ./modules        (e.g. analysis/reentry, family:dynamics, OEM.fbs)
+  space-data-module graph producers <schema> --root ./modules                         (OEM.fbs, OEM or '$OEM'; also: graph consumers <schema>)
+  space-data-module graph compose <module> <module>... --root ./modules               (typed port links, open inputs, mismatches)
+  space-data-module graph path <from-schema> <to-schema> --root ./modules [--depth 6] (shortest module chain)
+  space-data-module graph impact <module|schema> --root ./modules [--depth 3]         (downstream consumers by hop)
+  space-data-module graph coverage --root ./modules                                   (exit 1 unless every module's family has a page)
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --json
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --recipient-public-key <1216-byte X25519+ML-KEM-768 hex> --out ./dist/module.wasm.enc
   space-data-module protect --manifest ./manifest.json --wasm ./dist/module.wasm --single-file-bundle --out ./dist/module.bundle.wasm
@@ -325,6 +334,136 @@ function printReport(report) {
   }
   if (report.issues.length === 0) {
     console.log("  No issues found.");
+  }
+}
+
+// space-data-module graph <subcommand> [args] [--root <dir>...] [--depth N] [--limit N] [--json]
+// (docs/capability-graph.md)
+const GRAPH_ARGUMENTS = {
+  search: "<words>",
+  explain: "<module|family:<id>|schema>",
+  producers: "<schema>",
+  consumers: "<schema>",
+  compose: "<module> <module>...",
+  path: "<from-schema> <to-schema>",
+  impact: "<module|schema>",
+  coverage: "",
+};
+
+function parseGraphArgs(argv) {
+  const options = { roots: [], positionals: [], json: false };
+  const wholeNumber = (value, flag) => {
+    const number = Number(value);
+    if (!Number.isInteger(number) || number < 1) {
+      throw new Error(`${flag} expects a whole number of 1 or more, got "${value}".`);
+    }
+    return number;
+  };
+  for (let index = 0; index < argv.length; index += 1) {
+    const value = argv[index];
+    if (value === "--json") options.json = true;
+    else if (value === "--root") options.roots.push(requireValue(argv, ++index, value));
+    else if (value === "--depth") options.depth = wholeNumber(requireValue(argv, ++index, value), value);
+    else if (value === "--limit") options.limit = wholeNumber(requireValue(argv, ++index, value), value);
+    else if (value.startsWith("--")) throw new Error(`Unknown argument: ${value}`);
+    else options.positionals.push(value);
+  }
+  if (options.roots.length === 0) options.roots.push(process.cwd());
+  return options;
+}
+
+async function runGraph(argv) {
+  const [subcommand, ...rest] = argv;
+  if (!Object.hasOwn(GRAPH_ARGUMENTS, subcommand ?? "")) {
+    printUsage();
+    return 1;
+  }
+  const { roots, positionals, json, depth, limit } = parseGraphArgs(rest);
+  const wanted = { compose: positionals.length >= 2, coverage: positionals.length === 0, path: positionals.length === 2, search: positionals.length >= 1 };
+  if (!(wanted[subcommand] ?? positionals.length === 1)) {
+    throw new Error(`Usage: space-data-module graph ${subcommand} ${GRAPH_ARGUMENTS[subcommand]} [--root <dir>...]`);
+  }
+
+  const api = await import("../src/graph/capabilityGraph.js");
+  const graph = api.buildCapabilityGraph({ roots });
+  const print = (result, lines) =>
+    console.log(json ? JSON.stringify(result, null, 2) : lines().join("\n"));
+  const at = ({ module, method, port }) => `${module}:${method}.${port}`;
+  const first = positionals[0];
+
+  switch (subcommand) {
+    case "search": {
+      const results = api.searchGraph(graph, positionals.join(" "), { limit });
+      print(results, () =>
+        results.length
+          ? results.map((node) => `${node.kind.padEnd(7)} ${node.id}  ${node.title}`)
+          : ["No match."],
+      );
+      return results.length ? 0 : 1;
+    }
+    case "explain": {
+      const node = api.explainNode(graph, first);
+      if (!node) throw new Error(`"${first}" is not a module, family or schema in the graph.`);
+      // The contract is nested: one readable form serves both outputs.
+      console.log(JSON.stringify(node, null, 2));
+      return 0;
+    }
+    case "producers":
+    case "consumers": {
+      const find = subcommand === "producers" ? api.findSchemaProducers : api.findSchemaConsumers;
+      const ports = find(graph, first);
+      print(ports, () => (ports.length ? ports.map(at) : [`No ${subcommand} of ${first}.`]));
+      return ports.length ? 0 : 1;
+    }
+    case "compose": {
+      const result = api.composeModules(graph, positionals);
+      print(result, () => [
+        `${result.ok ? "PASS" : "FAIL"} ${result.modules.length} module(s), ${result.links.length} link(s)`,
+        ...result.missing.map((id) => `  missing ${id}`),
+        ...result.isolated.map((id) => `  isolated ${id}`),
+        ...result.incompatible.map((entry) => `  incompatible ${entry.schema} ${at(entry.from)} -> ${at(entry.to)}: ${entry.reason}`),
+        ...result.links.map((link) => `  link ${link.schema} ${at(link.from)} -> ${at(link.to)}`),
+        ...result.openInputs.map((input) => `  open ${input.required ? "required" : "optional"} ${at(input)} [${input.acceptsAny ? "any" : input.schemas.join(", ")}]`),
+      ]);
+      return result.ok ? 0 : 1;
+    }
+    case "path": {
+      const result = api.findSchemaPath(graph, first, positionals[1], { maxDepth: depth });
+      print(result, () =>
+        result.found
+          ? [
+              `${result.from} -> ${result.to}: ${result.steps.length} module(s)`,
+              ...result.steps.map((step) => {
+                const needs = step.otherRequiredInputs.map((input) => `${input.port} [${input.schemas.join(", ")}]`);
+                return `  ${step.consumes} -> ${step.module}:${step.method} -> ${step.produces}${needs.length ? `  (also needs ${needs.join(", ")})` : ""}`;
+              }),
+            ]
+          : [`${result.from} -> ${result.to}: ${result.reason}`],
+      );
+      return result.found ? 0 : 1;
+    }
+    case "impact": {
+      const result = api.findImpact(graph, first, { depth });
+      print(result, () => [
+        `${result.target.id}: ${result.total} module(s) within ${result.depth} hop(s)`,
+        ...result.hops.flatMap(({ hop, modules }) => modules.map((module) => `  ${hop} ${module.id}  via ${module.via.join(", ")}`)),
+      ]);
+      return 0;
+    }
+    default: {
+      const audit = api.auditCoverage(graph);
+      const counts = (title, record) => [`${title}:`, ...Object.entries(record).map(([key, count]) => `  ${String(count).padStart(4)} ${key}`)];
+      const ok = audit.totalModules > 0 && audit.unaccountedModules.length === 0;
+      print(audit, () => [
+        `${ok ? "PASS" : "FAIL"} ${audit.accountedModules} of ${audit.totalModules} module(s) accounted for, ${audit.unaccountedModules.length} unaccounted`,
+        ...audit.unaccountedModules.map((entry) => `  unaccounted ${entry.id ?? entry.path}: ${entry.reason}`),
+        ...counts("By pluginFamily", audit.byFamily),
+        ...counts("By harness family", audit.byHarnessFamily),
+        ...counts("By $CCT capability class", audit.byCapabilityClass),
+        ...audit.deprecatedModules.map((id) => `NOTE ${id} still declares the deprecated basilisk family; use dynamics`),
+      ]);
+      return ok ? 0 : 1;
+    }
   }
 }
 

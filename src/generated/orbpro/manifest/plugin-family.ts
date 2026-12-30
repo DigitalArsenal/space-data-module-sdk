@@ -4,6 +4,24 @@
 
 /**
  * Canonical plugin family.
+ *
+ * APPEND-ONLY. Ordinals are wire and MUST never be renumbered or reused.
+ *
+ * This enum is a PROJECTION of the authoritative SDS vocabulary
+ * `pluginCategory` (spacedatastandards.org `schema/PLG/main.fbs`). SDS is the
+ * source of truth for what families exist; this enum is what the SDK code
+ * dispatches on. The two DO NOT share ordinals — they diverge from index 5
+ * onward (SDK `COMMS = 5`, SDS `EW = 5`) — so the SDK↔SDS mapping is BY NAME,
+ * declared explicitly in `src/manifest/normalize.js`
+ * (`sdsPluginCategoryByFamily`). Never convert one to the other numerically.
+ *
+ * Unknown family strings used to be silently coerced to `ANALYSIS`, which
+ * mislabelled 19 first-party modules and made family-typed resolution work
+ * for propagators only. `normalizePluginFamily()` now REFUSES an unknown
+ * family, naming it and the valid vocabulary.
+ *
+ * Ruling: graph/findings/official-harness-shapes.md §4.7 / §8.3
+ * Task:   graph/tasks/harness-w0-immediate-fixes.md (W0.3)
  */
 export enum PluginFamily {
   SENSOR = 0,
@@ -17,14 +35,218 @@ export enum PluginFamily {
   INFRASTRUCTURE = 8,
   FLOW = 9,
   BRIDGE = 10,
+
+  /**
+   * Maneuver planning, targeting and trajectory optimization.
+   * Projects onto SDS `pluginCategory.Maneuver`.
+   */
   MANEUVER = 11,
+
+  /**
+   * Orbit determination: fitting an orbit to observations/ephemerides.
+   * SDS has NO dedicated member yet — this projects onto
+   * `pluginCategory.Analysis` until Themis mints one. That gap is filed as
+   * graph/tasks/sds-plugin-category-projection-gaps.md.
+   */
   ORBIT_DETERMINATION = 12,
+
+  /**
+   * Foundational math / utility library module (frames, time, numerics,
+   * attitude, splines). Projects onto SDS `pluginCategory.Foundation`.
+   */
   FOUNDATION = 13,
+
+  /**
+   * Parses raw upstream bytes into canonical SDS records.
+   * Projects onto SDS `pluginCategory.Parser`.
+   */
   PARSER = 14,
+
+  /**
+   * Validates records (integrity, physical bounds, continuity).
+   * Projects onto SDS `pluginCategory.Validator`.
+   */
   VALIDATOR = 15,
+
+  /**
+   * Exports records to external formats (CSV, etc.).
+   * Projects onto SDS `pluginCategory.Exporter`.
+   */
   EXPORTER = 16,
+
+  /**
+   * Publication: PNM signing + pub/sub announcement.
+   * Projects onto SDS `pluginCategory.Publisher`.
+   */
   PUBLISHER = 17,
+
+  /**
+   * Astrodynamics simulation / dynamics modelling.
+   * Projects onto SDS `pluginCategory.Basilisk` (a legacy vocabulary key
+   * retained there for wire compatibility).
+   */
   BASILISK = 18,
+
+  /**
+   * Pass-through proxy of an external source plus its metadata store: the
+   * module describes and probes the source ($DSR) and turns each $QRP request
+   * into upstream HTTP and the reply into SDS records, which are streamed back
+   * and never stored (docs/data-proxy.md). SDS has NO dedicated member yet:
+   * it projects onto `pluginCategory.DataSource` until Themis mints one.
+   */
   DATA_PROXY = 19,
+
+  /**
+   * RF & protocol decoder: consumes canonical SigMF IQ capture metadata ($IQC)
+   * and/or demodulated telemetry transfer frames ($TMF) inside WASM with zero
+   * ambient I/O capabilities, emitting canonical RF observations ($RFO),
+   * decoded CCSDS 132.0-B-2 transfer frames ($TMF), and/or XTCE telemetry
+   * metadata ($XTC). Projects onto SDS `pluginCategory.Comms` (legacy wire
+   * enum; `$CCT` `capabilityClass.RF_AND_COMMUNICATIONS` is canonical).
+   */
   RF_DECODER = 20,
+
+  /**
+   * Multi-body vehicle dynamics: launch ascent, planetary rovers, rotorcraft,
+   * maritime platforms, rigid-body contact and cooperative docking. Replaces
+   * the deprecated vendor name `BASILISK = 18`; new manifests declare this.
+   * `$CCT` `capabilityClass.PROPAGATION`; legacy `$PLG`
+   * `pluginCategory.Propagator`.
+   */
+  DYNAMICS = 21,
+
+  /**
+   * Chemical, electric and dual-mode propulsion: thrust, specific impulse and
+   * propellant budgets.
+   * `$CCT` `capabilityClass.MANEUVER_PLANNING`; legacy `$PLG`
+   * `pluginCategory.Maneuver`.
+   */
+  PROPULSION = 22,
+
+  /**
+   * 6-DOF rotational dynamics, actuators, and star-tracker / IMU attitude
+   * models.
+   * `$CCT` `capabilityClass.ATTITUDE_AND_POINTING`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  ATTITUDE = 23,
+
+  /**
+   * Closed-loop guidance, navigation and ADCS control, camera-in-the-loop
+   * optical navigation, and flight software.
+   * `$CCT` `capabilityClass.ATTITUDE_AND_POINTING`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  GNC = 24,
+
+  /**
+   * Coupled spacecraft power, thermal networks, thermostatic heaters, cryogenic
+   * storage and transfer, deployable solar arrays, and scheduled-resource
+   * evaluation.
+   * `$CCT` `capabilityClass.MISSION_DESIGN_AND_ANALYSIS`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  RESOURCES = 25,
+
+  /**
+   * Atmosphere, gravity field, magnetic field, radiation belts, solar and space
+   * weather, and ionosphere.
+   * `$CCT` `capabilityClass.SPACE_ENVIRONMENT`; legacy `$PLG`
+   * `pluginCategory.Physics`.
+   */
+  ENVIRONMENT = 26,
+
+  /**
+   * Observable signatures: EO/IR radiometry, RCS/SAR, optical brightness,
+   * thermal, and plume or acoustic.
+   * `$CCT` `capabilityClass.SENSORS_AND_COVERAGE`; legacy `$PLG`
+   * `pluginCategory.Sensor`.
+   */
+  SIGNATURE = 27,
+
+  /**
+   * Terrain (DEM / LOLA) horizon masking, viewshed and occultation.
+   * `$CCT` `capabilityClass.SENSORS_AND_COVERAGE`; legacy `$PLG`
+   * `pluginCategory.Sensor`.
+   */
+  OBSTRUCTION = 28,
+
+  /**
+   * Fragmentation: EVOLVE 4.0 breakup and debris-cloud generation.
+   * `$CCT` `capabilityClass.REENTRY_AND_BREAKUP`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  BREAKUP = 29,
+
+  /**
+   * Atmospheric reentry: aerothermal heating, deployable heat shields,
+   * parachute recovery and ground footprints.
+   * `$CCT` `capabilityClass.REENTRY_AND_BREAKUP`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  REENTRY = 30,
+
+  /**
+   * Close-approach screening, collision probability (Pc), collision avoidance
+   * (COLA) and screening volumes.
+   * `$CCT` `capabilityClass.CONJUNCTION_ASSESSMENT`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  CONJUNCTION = 31,
+
+  /**
+   * Electronic warfare: interference, emitter geolocation, jamming, spoofing and
+   * countermeasures.
+   * `$CCT` `capabilityClass.ELECTRONIC_WARFARE`; legacy `$PLG`
+   * `pluginCategory.EW`.
+   */
+  EW = 32,
+
+  /**
+   * Activity scheduling, sensor tasking, contact planning and multi-asset
+   * operations optimization.
+   * `$CCT` `capabilityClass.MISSION_DESIGN_AND_ANALYSIS`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  SCHEDULER = 33,
+
+  /**
+   * Mission-executive state machines, intent hypotheses, course-of-action (COA)
+   * synthesis, and reactive or engagement decision logic.
+   * `$CCT` `capabilityClass.MISSION_DESIGN_AND_ANALYSIS`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  BEHAVIOR = 34,
+
+  /**
+   * Scenario and campaign orchestration, multi-view render-in-the-loop session
+   * runtime, pilot command-journal replay, and trade studies.
+   * `$CCT` `capabilityClass.MISSION_DESIGN_AND_ANALYSIS`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  SCENARIO = 35,
+
+  /**
+   * FlatSQL, record archives, object stores, credentials and scientific review
+   * stores.
+   * `$CCT` `capabilityClass.DATA_STORAGE_AND_QUERY`; legacy `$PLG`
+   * `pluginCategory.Infrastructure`.
+   */
+  STORAGE = 36,
+
+  /**
+   * Module protection, client decrypt, sealing, and grant / key-authority
+   * modules.
+   * `$CCT` `capabilityClass.COMMERCE_AND_LICENSING`; legacy `$PLG`
+   * `pluginCategory.Licensing`.
+   */
+  LICENSING = 37,
+
+  /**
+   * Catalog curation, UN registration and cross-identifier synthesis, parameter
+   * catalogs, and offline capability / contract knowledge graphs.
+   * `$CCT` `capabilityClass.CATALOG_AND_IDENTITY`; legacy `$PLG`
+   * `pluginCategory.Analysis`.
+   */
+  CATALOG = 38
 }

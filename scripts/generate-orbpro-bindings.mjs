@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const packageRoot = path.resolve(__dirname, "..");
 const schemaRoot = path.join(packageRoot, "schemas", "orbpro");
-const outputRoot = path.join(packageRoot, "src", "generated");
+export const outputRoot = path.join(packageRoot, "src", "generated");
 
 const entryFiles = [
   "BaseTypes.fbs",
@@ -111,7 +111,59 @@ async function writeGeneratedFiles(generatedFiles) {
   }
 }
 
+/**
+ * The PluginFamily binding, generated from schemas/PluginManifest.fbs: a map of
+ * path (relative to `outputRoot`) to content for its .ts, .js and .d.ts. The
+ * enum is self-contained, so it is generated and gated on its own
+ * (`--plugin-family`, scripts/check-generated-bindings.mjs).
+ */
+export async function generatePluginFamilyBinding() {
+  const files = {};
+  for (const fileName of ["PluginManifest.fbs", "TypedArenaBuffer.fbs"]) {
+    files[`/schemas/${fileName}`] = await fs.readFile(
+      path.join(packageRoot, "schemas", fileName),
+      "utf8",
+    );
+  }
+  const flatc = await FlatcRunner.init();
+  const tsPath = "orbpro/manifest/plugin-family.ts";
+  const tsSource = flatc.generateCode(
+    { entry: "/schemas/PluginManifest.fbs", files },
+    "ts",
+  )[tsPath];
+  if (!tsSource) {
+    throw new Error(`flatc generated no ${tsPath} from PluginManifest.fbs`);
+  }
+  const { code } = await transform(tsSource, {
+    loader: "ts",
+    format: "esm",
+    target: "es2020",
+  });
+  return new Map([
+    [tsPath, tsSource],
+    [tsPath.replace(/\.ts$/, ".js"), addJsImportExtensions(code)],
+    [
+      tsPath.replace(/\.ts$/, ".d.ts"),
+      tsSource.replace("export enum ", "export declare enum "),
+    ],
+  ]);
+}
+
+async function writePluginFamilyBinding() {
+  const generated = await generatePluginFamilyBinding();
+  for (const [relativePath, content] of generated) {
+    await fs.writeFile(path.join(outputRoot, relativePath), content, "utf8");
+  }
+  console.log(
+    `Generated ${generated.size} PluginFamily files from schemas/PluginManifest.fbs`,
+  );
+}
+
 async function main() {
+  await writePluginFamilyBinding();
+  if (process.argv.includes("--plugin-family")) {
+    return;
+  }
   const schemaTree = await loadSchemaTree();
   const flatc = await FlatcRunner.init();
   const generatedFiles = new Map();
@@ -139,7 +191,9 @@ async function main() {
   );
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

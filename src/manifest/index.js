@@ -12,7 +12,22 @@ export {
   isPlgManifestBuffer,
 } from "./plgCodec.js";
 export { legacyManifestToPlg } from "./legacyToPlg.js";
-export { toEmbeddedPluginManifest } from "./normalize.js";
+export {
+  PluginFamilyNames,
+  UnknownPluginFamilyError,
+  normalizePluginFamily,
+  pluginFamilyByName,
+  sdsCapabilityClassByFamily,
+  sdsPluginCategoryByFamily,
+  toEmbeddedPluginManifest,
+} from "./normalize.js";
+export {
+  HARNESS_FAMILIES,
+  HARNESS_FAMILY_GROUPS,
+  HARNESS_FAMILY_STATUSES,
+  getHarnessFamily,
+  harnessFamilyForPluginFamily,
+} from "./families.js";
 export {
   alignedPayloadLayoutsCompatible,
   clonePayloadTypeRef,

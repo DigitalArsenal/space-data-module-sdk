@@ -12,6 +12,8 @@ removed (DigitalArsenal/spacedatanetwork-stack#2922).
 - Always run:
   - `npm test` (the pre-publish guard)
   - `npm run check:compliance`
+- Module families, the taxonomy, the family pages or the capability graph:
+  - `node --test test/plugin-family-coverage.test.js test/capability-graph.test.js`
 - Browser and WasmEdge harnesses, isomorphic loading:
   - `node --test test/browser-harness.test.js test/isomorphic-loader.test.js test/isomorphic-wasmedge-hostcall.test.js`
 - Runtime-host or binary stream changes:

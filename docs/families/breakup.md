@@ -1,9 +1,11 @@
 # Breakup
 
 **Status: PLANNED.** This family is a ratified entry in the harness-family
-taxonomy. Its individual shape has not been ratified, and nothing is
-implemented. This page states scope and status; it is not a contract, and it
-does not imply parity with the Designed tier.
+taxonomy. Its own ABI has not been ratified: there is no `.fbs` source, generated
+header or conformance kit for it. Modules that do this work ship today through
+the generic invoke envelope, and this page lists them. It states scope and
+status; it is not a contract, and it does not imply parity with the Designed
+tier.
 
 ## Scope
 
@@ -11,7 +13,21 @@ Fragmentation events: given a parent object and an event energy, produce a fragm
 
 ## What exists today
 
-Nothing in this SDK. Breakup physics is an active program elsewhere in the stack, under its own owner and its own parity law, and is not currently shaped as a module-SDK harness family.
+No module has breakup as its whole job. NASA's standard breakup model (EVOLVE 4.0)
+runs in two places: inside the OrbPro engine's own WebAssembly, and inside one
+module, for the collisions it judges. Both write the result as a `$SBM` record,
+which other modules read. In the first-party `space-data-network-modules`
+repository:
+
+| Module | What it computes | Records in and out |
+| --- | --- | --- |
+| `analysis/sdn-wargame-referee`, method `adjudicate_turn` | The fragments of a collision that happens during a turn, from the standard model | `$OPS`, `$ORD`, `$OCM` to `$SBM`, `$ADJ` |
+| `analysis/asat-reach`, method `summarize_breakup` | Statistics of a breakup against the standard model: counts, area-to-mass, delta-v | `$SBM` to `$PCE` |
+| `analysis/reentry`, method `evaluate_breakup_reentry` | Which fragments come down, how soon, and where | `$SBM` to `$REM` |
+| `analysis/access`, method `assess_debris_screen` | Screening against the debris of an event | `$SBM`, `$CAT` to `$CSA` |
+
+A module whose job is the generation itself declares `"pluginFamily": "breakup"`
+(SDK 0.30.0 or later). None does yet.
 
 A fragment population is only acceptable if it matches the standard breakup model within tolerance. Any future harness in this family inherits that parity requirement as an admission gate, not as a nice-to-have — a breakup module that produces a plausible-looking cloud with the wrong distribution is a failure, not an approximation.
 
@@ -29,8 +45,7 @@ and Shipped only when all of the following exist:
 - A stated tri-runtime parity envelope.
 - Exactly one generic consumer port.
 
-Until then, do not build against this family. If your work falls in this scope
-and cannot wait, build a records-in, records-out module through the
-[BYO-wasm quickstart](../byo-wasm-quickstart.html) — that path needs no harness
-and is available now — and expect to migrate to the family ABI when it is
-ratified.
+Until then there is no family ABI to build against. Build a records-in,
+records-out module through the [BYO-wasm quickstart](../byo-wasm-quickstart.html),
+as the modules above do, declare `"pluginFamily": "breakup"`, and expect to migrate to the family ABI
+when it is ratified.
