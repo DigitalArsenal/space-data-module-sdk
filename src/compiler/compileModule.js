@@ -78,7 +78,10 @@ import {
   SDS_GUEST_LINK_SECTION_NAME,
   SDS_MANIFEST_SECTION_NAME,
 } from "../bundle/constants.js";
-import { appendWasmCustomSection } from "../bundle/wasm.js";
+import {
+  appendWasmCustomSection,
+  stripNonEssentialWasmSections,
+} from "../bundle/wasm.js";
 import {
   base64ToBytes,
   bytesToBase64,
@@ -288,6 +291,7 @@ function buildCompilerArgs(exportedSymbols, options = {}) {
       "-mbulk-memory",
       `-Wl,--initial-memory=${sequentialMemory.initial}`,
       `-Wl,--max-memory=${sequentialMemory.maximum}`,
+      "-Wl,--strip-debug",
     ];
     if (options.noEntry === true) {
       sequentialArgs.push("-mexec-model=reactor");
@@ -328,7 +332,7 @@ function buildCompilerArgs(exportedSymbols, options = {}) {
       // the module uninitialized and un-invocable for the direct surface.
       pthreadArgs.push("-mexec-model=reactor");
     }
-    pthreadArgs.push(...PTHREAD_FINAL_LINK_FLAGS);
+    pthreadArgs.push(...PTHREAD_FINAL_LINK_FLAGS, "-Wl,--strip-debug");
     const pthreadStackSize = resolveStackSize(options.stackSize);
     if (pthreadStackSize !== null) {
       pthreadArgs.push(`-Wl,-z,stack-size=${pthreadStackSize}`);
@@ -367,6 +371,7 @@ function buildCompilerArgs(exportedSymbols, options = {}) {
     args.push("-s", "ERROR_ON_UNDEFINED_SYMBOLS=0", "-Wl,--allow-undefined");
   }
   args.push("-s", "ALLOW_MEMORY_GROWTH=1");
+  args.push("-Wl,--strip-debug");
   args.push(...linkerExports);
   return args;
 }
@@ -1307,7 +1312,9 @@ async function compileWithToolchain(kind, options = {}) {
       const linkStarted = performance.now();
       await driver.exec(linkArgv);
       cacheReport.stepMs.link = Math.round(performance.now() - linkStarted);
-      const linkedBytes = await driver.readFile(at(linkOutput));
+      const linkedBytes = stripNonEssentialWasmSections(
+        await driver.readFile(at(linkOutput)),
+      ).wasmBytes;
       if (cache) await cache.put(linkCacheKey, { wasm: linkedBytes }, { step: "link" });
       return linkedBytes;
     });
@@ -1470,8 +1477,11 @@ export async function compileModuleFromSource(options = {}) {
       compileOptions,
       cache,
     });
-    const wasmBytes = appendWasmCustomSection(
+    const { wasmBytes: strippedWasmBytes } = stripNonEssentialWasmSections(
       result.wasmBytes,
+    );
+    const wasmBytes = appendWasmCustomSection(
+      strippedWasmBytes,
       SDS_MANIFEST_SECTION_NAME,
       encodePluginManifest(manifest),
     );

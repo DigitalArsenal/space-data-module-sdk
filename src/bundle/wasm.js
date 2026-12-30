@@ -200,6 +200,41 @@ export function encodeWasmCustomSection(name, payload) {
   ]);
 }
 
+export const NON_ESSENTIAL_WASM_CUSTOM_SECTION_NAMES = Object.freeze([
+  "name",
+  "sourceMappingURL",
+  "external_debug_info",
+  "producers",
+]);
+
+export const NON_ESSENTIAL_WASM_CUSTOM_SECTION_PREFIXES = Object.freeze([
+  ".debug",
+]);
+
+function isPreservedWasmCustomSectionName(name) {
+  if (typeof name !== "string") {
+    return true;
+  }
+  return (
+    name === "target_features" ||
+    name === "third-party-notice" ||
+    name.endsWith("-notice") ||
+    name.startsWith(SDS_CUSTOM_SECTION_PREFIX)
+  );
+}
+
+export function isNonEssentialWasmCustomSectionName(name) {
+  if (typeof name !== "string" || isPreservedWasmCustomSectionName(name)) {
+    return false;
+  }
+  return (
+    NON_ESSENTIAL_WASM_CUSTOM_SECTION_NAMES.includes(name) ||
+    NON_ESSENTIAL_WASM_CUSTOM_SECTION_PREFIXES.some((prefix) =>
+      name.startsWith(prefix),
+    )
+  );
+}
+
 export function stripWasmCustomSections(bytes, predicate = () => false) {
   const parsed = parseWasmModuleSections(bytes);
   const chunks = [parsed.headerBytes];
@@ -210,6 +245,57 @@ export function stripWasmCustomSections(bytes, predicate = () => false) {
     chunks.push(parsed.bytes.subarray(section.start, section.end));
   }
   return concatBytes(chunks);
+}
+
+/**
+ * Deterministically strip non-essential debug and toolchain custom sections
+ * (`id === 0`) from portable WASM bytes before bundling or signing:
+ *   - removes `.debug*` (any name starting with `.debug`), `name`,
+ *     `sourceMappingURL`, `external_debug_info`, and `producers`;
+ *   - strictly preserves `target_features`, `third-party-notice`, any
+ *     `*-notice` section, `sds.*`, all other custom sections, and every
+ *     non-custom WASM section byte-for-byte in original order.
+ *
+ * Refuses artifacts carrying an appended publication trailer (REC/MBL/ENC/PNM)
+ * so callers never silently invalidate signatures, drop MBL bundle entries, or
+ * parse encrypted ciphertext; pass portable WASM bytes before bundling/signing.
+ *
+ * @param {Uint8Array|ArrayBuffer|ArrayBufferView} wasmBytes - portable WASM bytes
+ * @param {Object} [options]
+ * @returns {{ wasmBytes: Uint8Array, removedSections: string[], removedBytes: number }}
+ */
+export function stripNonEssentialWasmSections(wasmBytes, options = {}) {
+  if (options !== undefined && options !== null && typeof options !== "object") {
+    throw new TypeError("options must be an object when provided.");
+  }
+  const input = normalizeBytes(wasmBytes, "wasmBytes");
+  const publication = extractPublicationRecordCollection(input);
+  if (publication) {
+    if (publication.enc) {
+      throw new Error(
+        "stripNonEssentialWasmSections cannot operate on an ENC-protected artifact; decrypt it first.",
+      );
+    }
+    throw new Error(
+      "stripNonEssentialWasmSections requires portable WASM bytes without a publication trailer (REC/MBL/PNM); strip before bundling or signing.",
+    );
+  }
+  const parsed = parseWasmModuleSections(input);
+  const chunks = [parsed.headerBytes];
+  const removedSections = [];
+  for (const section of parsed.sections) {
+    if (section.id === 0 && isNonEssentialWasmCustomSectionName(section.name)) {
+      removedSections.push(section.name);
+      continue;
+    }
+    chunks.push(parsed.bytes.subarray(section.start, section.end));
+  }
+  const strippedBytes = concatBytes(chunks);
+  return {
+    wasmBytes: strippedBytes,
+    removedSections,
+    removedBytes: parsed.bytes.length - strippedBytes.length,
+  };
 }
 
 export function appendWasmCustomSection(bytes, name, payload) {
